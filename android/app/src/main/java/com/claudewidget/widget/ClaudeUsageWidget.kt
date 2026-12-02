@@ -226,7 +226,10 @@ private fun Medium(p: Palette, open: Action, data: UsageData, w: Float, h: Float
         trackColor = p.track.argb(context),
         arcColor = p.level(pct).argb(context),
         dotColor = p.onSurface.argb(context),
-        dotOutlineColor = p.bg.argb(context)
+        dotOutlineColor = p.bg.argb(context),
+        // 2x2 only: dot diameter ~60% of the stroke (radius 0.3), with a proportional halo.
+        dotRadiusRatio = 0.30f,
+        dotHaloRatio = 0.11f
     )
 
     Column(
