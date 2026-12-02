@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.ClaudeWidget" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <item name="android:windowBackground">#FF121212</item>
-        <item name="android:statusBarColor">#FF121212</item>
-        <item name="android:navigationBarColor">#FF121212</item>
-    </style>
+    <!-- Colors come from the Compose Material 3 theme; the window just follows day/night. -->
+    <style name="Theme.ClaudeWidget" parent="Theme.AppCompat.DayNight.NoActionBar" />
 </resources>

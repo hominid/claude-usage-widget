@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Claude Widget</string>
+    <string name="widget_label_ring">Claude usage ring</string>
+    <string name="widget_label_medium">Claude usage</string>
+    <string name="widget_label_planner">Claude weekly planner</string>
+    <string name="widget_desc_ring">Session ring with time left</string>
+    <string name="widget_desc_medium">Session ring and weekly bar</string>
+    <string name="widget_desc_planner">Session, every weekly quota and your pace</string>
 </resources>

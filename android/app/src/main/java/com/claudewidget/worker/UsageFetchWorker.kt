@@ -48,6 +48,8 @@ class UsageFetchWorker(
                 forceWidgetUpdate(applicationContext)
                 return Result.failure() // Don't retry — nothing will change without re-login
             }
+            // Re-render anyway so "Updated Xm ago", time left and elapsed markers stay current.
+            forceWidgetUpdate(applicationContext)
             Result.retry()
         }
     }

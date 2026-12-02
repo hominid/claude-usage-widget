@@ -9,7 +9,8 @@
         android:theme="@style/Theme.ClaudeWidget">
         <activity
             android:name=".ui.MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -18,7 +19,10 @@
         <activity
             android:name=".auth.LoginActivity"
             android:exported="false" />
+
+        <!-- 2x2 (existing entry; name kept for in-place upgrade) -->
         <receiver android:name=".widget.ClaudeUsageWidgetReceiver"
+            android:label="@string/widget_label_medium"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -26,6 +30,30 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/claude_usage_widget_info" />
+        </receiver>
+
+        <!-- 1x1 circular ring -->
+        <receiver android:name=".widget.RingWidgetReceiver"
+            android:label="@string/widget_label_ring"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/ring_widget_info" />
+        </receiver>
+
+        <!-- 4x2 weekly planner -->
+        <receiver android:name=".widget.PlannerWidgetReceiver"
+            android:label="@string/widget_label_planner"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/planner_widget_info" />
         </receiver>
     </application>
 </manifest>

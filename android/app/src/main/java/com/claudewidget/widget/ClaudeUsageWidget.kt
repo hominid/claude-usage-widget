@@ -2,29 +2,27 @@ package com.claudewidget.widget
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BlurMaskFilter
-import android.graphics.Canvas
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Shader
-import android.graphics.Typeface
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
 import androidx.glance.LocalSize
+import androidx.glance.action.Action
+import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.cornerRadius
-import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.appWidgetBackground
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -32,6 +30,7 @@ import androidx.glance.layout.Column
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
@@ -40,38 +39,38 @@ import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import androidx.glance.action.clickable
+import com.claudewidget.R
 import com.claudewidget.auth.CredentialStore
+import com.claudewidget.data.Quota
 import com.claudewidget.data.UsageData
-import com.claudewidget.data.UsagePeriod
 import com.claudewidget.data.UsageRepository
+import com.claudewidget.settings.SettingsStore
+import com.claudewidget.ui.MainActivity
+import com.claudewidget.ui.UsageColors
+import com.claudewidget.ui.formatDuration
+import com.claudewidget.ui.formatExtraUsage
+import com.claudewidget.ui.formatHoursApprox
+import com.claudewidget.ui.formatUpdatedAgo
 import java.text.SimpleDateFormat
+import java.time.Instant
 import java.util.Date
 import java.util.Locale
+import kotlin.math.floor
+import kotlin.math.min
+import androidx.glance.color.ColorProvider as DayNight
 
-// Design System Colors
-private val WIDGET_BG = Color(0xFF1E1E24)
-private val GOLD = Color(0xFFE2B973)
-private val TEXT_WHITE = Color(0xFFE0E0E0)
-private val TEXT_GREY = Color(0xFF9CA3AF)
 const val STALE_THRESHOLD_MS = 2 * 60 * 60 * 1000L // 2 hours
 
-private val GREEN = Color(0xFF4ADE80)
-private val ORANGE = Color(0xFFFB923C)
-private val CARD_BG = Color(0xFF252530)
+/** Max edge of a ring bitmap. Keeps the RemoteViews update well under the binder limit. */
+private const val MAX_RING_PX = 220
 
-// 3D border colors — more visible
-private val BEZEL_HIGHLIGHT = Color(0xFF5A5A68) // top edge highlight (brighter)
-private val BEZEL_SHADOW = Color(0xFF050506)     // bottom edge shadow (darker)
-
-// Int versions for Canvas
-private const val GREEN_INT = 0xFF4ADE80.toInt()
-private const val ORANGE_INT = 0xFFFB923C.toInt()
-private const val GOLD_INT = 0xFFE2B973.toInt()
-private const val WIDGET_BG_INT = 0xFF1E1E24.toInt()
-
+/**
+ * One responsive widget for all three picker entries (1×1 ring, 2×2, 4×2 planner).
+ * The layout is chosen from the real size, so any instance can be resized.
+ */
 class ClaudeUsageWidget : GlanceAppWidget() {
 
     override val sizeMode = SizeMode.Exact
@@ -79,504 +78,306 @@ class ClaudeUsageWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val hasCreds = CredentialStore.loadSessionCookie(context) != null
         val cached = UsageRepository.getCached(context)
+        val dynamic = SettingsStore.dynamicColorSupported && SettingsStore.wallpaperColors(context)
         provideContent {
-            WidgetContent(hasCreds = hasCreds, cached = cached)
+            GlanceTheme {
+                WidgetRoot(hasCreds = hasCreds, data = cached, dynamic = dynamic)
+            }
         }
     }
 }
 
-@Composable
-private fun WidgetContent(hasCreds: Boolean, cached: UsageData?) {
-    val isStale = cached != null &&
-        (System.currentTimeMillis() - cached.fetchedAt) > STALE_THRESHOLD_MS
-    val size = LocalSize.current
-    val isMedium = size.width >= 250.dp
+private class Palette(
+    val bg: ColorProvider,
+    val onSurface: ColorProvider,
+    val primary: ColorProvider,
+    val track: ColorProvider,
+    val amber: ColorProvider,
+    val red: ColorProvider
+) {
+    fun level(percent: Int): ColorProvider = when (UsageColors.level(percent)) {
+        UsageColors.Level.Normal -> primary
+        UsageColors.Level.Warn -> amber
+        UsageColors.Level.Critical -> red
+    }
+}
 
-    // 3D beveled border: shadow layer → highlight layer → content
-    // Bottom shadow (darker, peeks at bottom/sides)
+@Composable
+private fun palette(dynamic: Boolean): Palette {
+    val amber = DayNight(day = UsageColors.AmberLight, night = UsageColors.AmberDark)
+    val red = DayNight(day = UsageColors.RedLight, night = UsageColors.RedDark)
+    return if (dynamic) {
+        Palette(
+            bg = GlanceTheme.colors.widgetBackground,
+            onSurface = GlanceTheme.colors.onSurface,
+            primary = GlanceTheme.colors.primary,
+            track = GlanceTheme.colors.secondaryContainer,
+            amber = amber, red = red
+        )
+    } else {
+        Palette(
+            bg = DayNight(day = UsageColors.NeutralBgLight, night = UsageColors.NeutralBgDark),
+            onSurface = DayNight(day = UsageColors.NeutralOnSurfaceLight, night = UsageColors.NeutralOnSurfaceDark),
+            primary = DayNight(day = UsageColors.NeutralPrimaryLight, night = UsageColors.NeutralPrimaryDark),
+            track = DayNight(day = UsageColors.NeutralTrackLight, night = UsageColors.NeutralTrackDark),
+            amber = amber, red = red
+        )
+    }
+}
+
+private fun ColorProvider.argb(context: Context): Int = getColor(context).toArgb()
+
+@Composable
+private fun WidgetRoot(hasCreds: Boolean, data: UsageData?, dynamic: Boolean) {
+    val p = palette(dynamic)
+    val context = LocalContext.current
+    val size = LocalSize.current
+    val w = if (size.width.value > 0f) size.width.value else 110f
+    val h = if (size.height.value > 0f) size.height.value else 110f
+    val open: Action = actionStartActivity(Intent(context, MainActivity::class.java))
+
+    val compact = w < 140f || h < 120f
+    when {
+        !hasCreds -> Message(p, open, if (compact) "Sign in" else "Tap to sign in", compact)
+        data == null -> Message(p, open, "Loading…", compact)
+        compact -> RingSmall(p, open, data, w, h)
+        w >= 250f && h >= 130f -> Planner(p, open, data, w, h)
+        else -> Medium(p, open, data, w, h)
+    }
+}
+
+private fun text(p: Palette, sizeSp: Float, weight: FontWeight = FontWeight.Normal, align: TextAlign = TextAlign.Start) =
+    TextStyle(color = p.onSurface, fontSize = sizeSp.sp, fontWeight = weight, textAlign = align)
+
+@Composable
+private fun Message(p: Palette, open: Action, msg: String, compact: Boolean) {
     Box(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .cornerRadius(24.dp)
-            .background(BEZEL_SHADOW)
-            .padding(3.dp, 1.dp, 3.dp, 4.dp)
+        modifier = GlanceModifier.fillMaxSize().appWidgetBackground()
+            .cornerRadius(if (compact) 999.dp else 24.dp)
+            .background(p.bg).clickable(open),
+        contentAlignment = Alignment.Center
     ) {
-        // Top highlight (lighter, peeks at top/sides)
-        Box(
-            modifier = GlanceModifier
-                .fillMaxSize()
-                .cornerRadius(21.dp)
-                .background(BEZEL_HIGHLIGHT)
-                .padding(1.dp, 4.dp, 1.dp, 0.dp)
-        ) {
-            // Widget content
-            Box(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .cornerRadius(20.dp)
-                    .background(WIDGET_BG)
-                    .clickable(actionStartActivity(Intent().setClassName("com.claudewidget", "com.claudewidget.ui.MainActivity"))),
-                contentAlignment = Alignment.Center
-            ) {
-                when {
-                    !hasCreds -> NotLoggedInState()
-                    cached == null -> LoadingState()
-                    isMedium -> MediumDataState(data = cached, isStale = isStale)
-                    else -> SmallDataState(data = cached, isStale = isStale)
+        Text(msg, style = text(p, if (compact) 11f else 13f, align = TextAlign.Center))
+    }
+}
+
+// ─── 1×1: circular ring ─────────────────────────────────────────────
+
+@Composable
+private fun RingSmall(p: Palette, open: Action, data: UsageData, w: Float, h: Float) {
+    val context = LocalContext.current
+    val now = Instant.now()
+    val session = data.snapshot.session
+    val pace = data.snapshot.pace(now)
+    val d = (min(w, h) - 4f).coerceAtLeast(40f)
+    val px = (d * context.resources.displayMetrics.density).toInt().coerceAtMost(MAX_RING_PX)
+    val pct = session?.percent ?: 0
+
+    val bmp = drawRing(
+        sizePx = px,
+        fraction = session?.fraction ?: 0f,
+        elapsed = session?.elapsedFraction(now),
+        trackColor = p.track.argb(context),
+        arcColor = p.level(pct).argb(context),
+        dotColor = p.onSurface.argb(context),
+        dotOutlineColor = p.bg.argb(context),
+        fillColor = p.bg.argb(context),
+        badgeColor = if (pace.alert) p.red.argb(context) else null,
+        strokeRatio = 0.085f
+    )
+    val line = if (pace.alert && pace.hoursToLimit != null) "Week ${formatHoursApprox(pace.hoursToLimit)}"
+    else formatDuration(session?.timeLeft(now))
+    val big = d >= 70f
+
+    Box(modifier = GlanceModifier.fillMaxSize().clickable(open), contentAlignment = Alignment.Center) {
+        Image(
+            provider = ImageProvider(bmp),
+            contentDescription = "Session $pct%, $line",
+            modifier = GlanceModifier.size(d.dp),
+            contentScale = ContentScale.Fit
+        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("$pct%", style = text(p, if (big) 17f else 14f, FontWeight.Medium, TextAlign.Center), maxLines = 1)
+            Text(line, style = text(p, if (big) 10f else 9f, align = TextAlign.Center), maxLines = 1)
+        }
+    }
+}
+
+// ─── 2×2: session ring + weekly bar ─────────────────────────────────
+
+@Composable
+private fun Medium(p: Palette, open: Action, data: UsageData, w: Float, h: Float) {
+    val context = LocalContext.current
+    val now = Instant.now()
+    val session = data.snapshot.session
+    val week = data.snapshot.week
+    val pad = 12f
+    val contentW = w - 2 * pad
+    val weekBlock = if (week != null) 6f + 15f + 3f + 8f else 0f
+    val ringDp = min(contentW, h - 2 * pad - weekBlock).coerceIn(48f, 140f)
+    val px = (ringDp * context.resources.displayMetrics.density).toInt().coerceAtMost(MAX_RING_PX)
+    val pct = session?.percent ?: 0
+
+    val bmp = drawRing(
+        sizePx = px,
+        fraction = session?.fraction ?: 0f,
+        elapsed = session?.elapsedFraction(now),
+        trackColor = p.track.argb(context),
+        arcColor = p.level(pct).argb(context),
+        dotColor = p.onSurface.argb(context),
+        dotOutlineColor = p.bg.argb(context)
+    )
+
+    Column(
+        modifier = GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(24.dp)
+            .background(p.bg).padding(pad.dp).clickable(open),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(modifier = GlanceModifier.fillMaxWidth().defaultWeight(), contentAlignment = Alignment.Center) {
+            Image(
+                provider = ImageProvider(bmp),
+                contentDescription = "Session $pct%",
+                modifier = GlanceModifier.size(ringDp.dp),
+                contentScale = ContentScale.Fit
+            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("$pct%", style = text(p, if (ringDp >= 90f) 22f else 17f, FontWeight.Medium, TextAlign.Center), maxLines = 1)
+                Text(formatDuration(session?.timeLeft(now)), style = text(p, 11f, align = TextAlign.Center), maxLines = 1)
+            }
+        }
+        if (week != null) {
+            Spacer(GlanceModifier.height(6.dp))
+            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Week", style = text(p, 11f), maxLines = 1)
+                Spacer(GlanceModifier.defaultWeight())
+                Text("${week.percent}%", style = text(p, 11f, FontWeight.Medium), maxLines = 1)
+            }
+            Spacer(GlanceModifier.height(3.dp))
+            Bar(p, week, contentW, 8f, now)
+        }
+    }
+}
+
+// ─── 4×2: weekly planner ────────────────────────────────────────────
+
+@Composable
+private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Float) {
+    val context = LocalContext.current
+    val now = Instant.now()
+    val s = data.snapshot
+    val session = s.session
+    val padH = 16f
+    val padV = 12f
+    val contentW = w - 2 * padH
+    val headerH = 28f
+    val footerH = 16f
+    val bodyH = h - 2 * padV - headerH - 6f - 4f - footerH
+
+    val ringColW = 100f
+    val captionH = 28f
+    val ringDp = min(bodyH - captionH, 76f).coerceAtLeast(40f)
+    val px = (ringDp * context.resources.displayMetrics.density).toInt().coerceAtMost(MAX_RING_PX)
+    val pct = session?.percent ?: 0
+    val bmp = drawRing(
+        sizePx = px,
+        fraction = session?.fraction ?: 0f,
+        elapsed = session?.elapsedFraction(now),
+        trackColor = p.track.argb(context),
+        arcColor = p.level(pct).argb(context),
+        dotColor = p.onSurface.argb(context),
+        dotOutlineColor = p.bg.argb(context)
+    )
+
+    val barRowH = 14f + 2f + 6f + 6f
+    val maxBars = floor(bodyH / barRowH).toInt().coerceAtLeast(1)
+    val bars = s.weekly.take(maxBars)
+    val barW = contentW - ringColW - 12f
+
+    val pace = s.pace(now)
+    val paceText = pace.limitAt?.let { "At this pace: weekly limit ~${SimpleDateFormat("EEE", Locale.getDefault()).format(Date.from(it))}" }
+        ?: "On pace"
+    val footer = listOfNotNull(
+        paceText,
+        s.extra?.let { formatExtraUsage(it.isEnabled, it.usedCredits, it.monthlyLimit) }
+    ).joinToString(" · ")
+    val resetText = session?.resetsAt?.let {
+        "resets " + android.text.format.DateFormat.getTimeFormat(context).format(Date.from(it))
+    } ?: "not started"
+
+    Column(
+        modifier = GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(24.dp)
+            .background(p.bg).padding(horizontal = padH.dp, vertical = padV.dp).clickable(open)
+    ) {
+        Row(modifier = GlanceModifier.fillMaxWidth().height(headerH.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Claude usage", style = text(p, 13f, FontWeight.Medium), maxLines = 1)
+            Spacer(GlanceModifier.defaultWeight())
+            Text(formatUpdatedAgo(data.fetchedAt), style = text(p, 11f), maxLines = 1)
+            Spacer(GlanceModifier.width(4.dp))
+            Image(
+                provider = ImageProvider(R.drawable.ic_refresh),
+                contentDescription = "Refresh",
+                modifier = GlanceModifier.size(28.dp).padding(5.dp).clickable(actionRunCallback<ForceRefreshAction>()),
+                colorFilter = ColorFilter.tint(p.onSurface)
+            )
+        }
+        Spacer(GlanceModifier.height(6.dp))
+        Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = GlanceModifier.width(ringColW.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(modifier = GlanceModifier.size(ringDp.dp), contentAlignment = Alignment.Center) {
+                    Image(
+                        provider = ImageProvider(bmp),
+                        contentDescription = "Session $pct%",
+                        modifier = GlanceModifier.size(ringDp.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                    Text("$pct%", style = text(p, if (ringDp >= 64f) 16f else 13f, FontWeight.Medium, TextAlign.Center), maxLines = 1)
+                }
+                Spacer(GlanceModifier.height(2.dp))
+                Text("5-hour · $resetText", style = text(p, 10f, align = TextAlign.Center), maxLines = 2)
+            }
+            Spacer(GlanceModifier.width(12.dp))
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                bars.forEachIndexed { i, q ->
+                    if (i > 0) Spacer(GlanceModifier.height(6.dp))
+                    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(q.label, style = text(p, 11f), maxLines = 1)
+                        Spacer(GlanceModifier.defaultWeight())
+                        Text("${q.percent}%", style = text(p, 11f, FontWeight.Medium), maxLines = 1)
+                    }
+                    Spacer(GlanceModifier.height(2.dp))
+                    Bar(p, q, barW, 6f, now)
                 }
             }
         }
+        Spacer(GlanceModifier.height(4.dp))
+        Text(footer, style = text(p, 11f), maxLines = 1, modifier = GlanceModifier.fillMaxWidth().height(footerH.dp))
     }
 }
 
+/**
+ * Progress bar built from Glance boxes (no bitmap): track, fill sized to the
+ * fraction of the known width, and a 2dp tick at the elapsed position.
+ */
 @Composable
-private fun NotLoggedInState() {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = GlanceModifier.padding(16.dp)
+private fun Bar(p: Palette, q: Quota, widthDp: Float, heightDp: Float, now: Instant) {
+    val wDp = widthDp.coerceAtLeast(20f)
+    val fillW = wDp * q.fraction
+    val tick = q.elapsedFraction(now)
+    Box(
+        modifier = GlanceModifier.width(wDp.dp).height(heightDp.dp)
+            .cornerRadius((heightDp / 2f).dp).background(p.track)
     ) {
-        ClaudeTitle(sizeSp = 54f, heightDp = 18)
-        Spacer(modifier = GlanceModifier.height(8.dp))
-        Text(
-            text = "Tap to sign in",
-            style = TextStyle(
-                color = ColorProvider(TEXT_GREY),
-                fontSize = 13.sp
-            )
-        )
-    }
-}
-
-@Composable
-private fun LoadingState() {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = GlanceModifier.padding(16.dp)
-    ) {
-        ClaudeTitle(sizeSp = 48f, heightDp = 16)
-        Spacer(modifier = GlanceModifier.height(8.dp))
-        Text(
-            text = "Loading...",
-            style = TextStyle(
-                color = ColorProvider(TEXT_GREY),
-                fontSize = 13.sp
-            )
-        )
-    }
-}
-
-// ─── SMALL WIDGET ───────────────────────────────────────────────────
-
-@Composable
-private fun SmallDataState(data: UsageData, isStale: Boolean) {
-    val size = LocalSize.current
-    val w = size.width.value
-    // 8dp padding each side + 6dp spacer between gauges = 22dp overhead
-    val gaugeSizeDp = ((w - 22f) / 2f).toInt().coerceIn(40, 80)
-    val titleSizeSp = (w * 0.38f).coerceIn(28f, 60f)
-    val titleHeightDp = (w * 0.19f).toInt().coerceIn(18, 34)
-    val refreshButtonDp = (w * 0.17f).toInt().coerceIn(16, 30)
-    val footerFontSp = (w * 0.055f).coerceIn(6f, 10f)
-    Column(
-        modifier = GlanceModifier.fillMaxSize().padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // Header: serif "Claude" + skeuomorphic refresh
-        Row(
-            modifier = GlanceModifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ClaudeUsageTitle(sizeSp = titleSizeSp, heightDp = titleHeightDp)
-            Spacer(modifier = GlanceModifier.defaultWeight())
-            SkeuomorphicRefreshButton(sizeDp = refreshButtonDp)
+        if (fillW >= 1f) {
+            Box(
+                modifier = GlanceModifier.width(fillW.coerceAtLeast(heightDp).dp).fillMaxHeight()
+                    .cornerRadius((heightDp / 2f).dp).background(p.level(q.percent))
+            ) {}
         }
-
-        Spacer(modifier = GlanceModifier.height(1.dp))
-
-        // Two circle gauges
-        Row(
-            modifier = GlanceModifier.defaultWeight().fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            GaugeWithLabel(label = "5H", period = data.response.fiveHour, isGreen = true, sizeDp = gaugeSizeDp)
-            Spacer(modifier = GlanceModifier.width(6.dp))
-            GaugeWithLabel(label = "7D", period = data.response.sevenDay, isGreen = false, sizeDp = gaugeSizeDp)
-        }
-
-        // Footer
-        Row(
-            modifier = GlanceModifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = if (isStale) "⚠ Data may be outdated" else "Updated ${formatUpdatedTime(data.fetchedAt)}",
-                style = TextStyle(color = ColorProvider(if (isStale) ORANGE else TEXT_GREY), fontSize = footerFontSp.sp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun GaugeWithLabel(label: String, period: UsagePeriod, isGreen: Boolean, sizeDp: Int = 56) {
-    val colorInt = if (isGreen) GREEN_INT else ORANGE_INT
-    // Scale label and reset text proportionally to the gauge size
-    val labelFontSp = (sizeDp * 0.18f).coerceIn(8f, 13f)
-    val resetFontSp = (sizeDp * 0.11f).coerceIn(5f, 9f)
-
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        val bitmap = drawGlowingCircle(
-            fraction = period.fraction.toFloat(),
-            percent = period.percent,
-            colorInt = colorInt
-        )
-        Image(
-            provider = ImageProvider(bitmap),
-            contentDescription = "$label usage: ${period.percent}%",
-            modifier = GlanceModifier.size(sizeDp.dp),
-            contentScale = ContentScale.Fit
-        )
-        Text(
-            text = label,
-            style = TextStyle(color = ColorProvider(TEXT_WHITE), fontSize = labelFontSp.sp)
-        )
-        Text(
-            text = period.formatResetTime(),
-            style = TextStyle(color = ColorProvider(TEXT_GREY), fontSize = resetFontSp.sp)
-        )
-    }
-}
-
-private fun drawGlowingCircle(
-    fraction: Float,
-    percent: Int,
-    colorInt: Int
-): Bitmap {
-    val sizePx = 180 // 60dp * 3
-    val totalSize = sizePx + 28
-    val bitmap = Bitmap.createBitmap(totalSize, totalSize, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    val cx = totalSize / 2f
-    val cy = totalSize / 2f
-
-    val strokeWidth = 15f
-    val radius = (sizePx / 2f) - strokeWidth / 2 - 2f
-    val rect = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
-
-    // Track — low-opacity accent color
-    val trackColorInt = (colorInt and 0x00FFFFFF) or 0x30000000
-    val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        this.strokeWidth = strokeWidth
-        color = trackColorInt
-        strokeCap = Paint.Cap.ROUND
-    }
-    canvas.drawArc(rect, -90f, 360f, false, trackPaint)
-
-    if (fraction > 0.01f) {
-        // Glow
-        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            this.strokeWidth = strokeWidth + 20f
-            color = (colorInt and 0x00FFFFFF) or 0x40000000
-            strokeCap = Paint.Cap.ROUND
-            maskFilter = BlurMaskFilter(12f, BlurMaskFilter.Blur.NORMAL)
-        }
-        canvas.drawArc(rect, -90f, 360f * fraction, false, glowPaint)
-
-        // Progress arc
-        val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            this.strokeWidth = strokeWidth
-            color = colorInt
-            strokeCap = Paint.Cap.ROUND
-        }
-        canvas.drawArc(rect, -90f, 360f * fraction, false, progressPaint)
-    }
-
-    // Percentage text — bigger, non-bold
-    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = colorInt
-        textSize = 50f
-        textAlign = Paint.Align.CENTER
-        typeface = Typeface.DEFAULT
-    }
-    canvas.drawText("$percent%", cx, cy + 16f, textPaint)
-
-    return bitmap
-}
-
-// ─── MEDIUM WIDGET ──────────────────────────────────────────────────
-
-@Composable
-private fun MediumDataState(data: UsageData, isStale: Boolean) {
-    val size = LocalSize.current
-    val w = size.width.value
-    val h = size.height.value
-    val titleSizeSp = (w * 0.22f).coerceIn(24f, 64f)
-    val titleHeightDp = (h * 0.18f).toInt().coerceIn(16, 30)
-    val refreshButtonDp = (w * 0.10f).toInt().coerceIn(18, 34)
-    val labelFontSp = (w * 0.056f).coerceIn(10f, 18f)
-    val resetFontSp = (w * 0.040f).coerceIn(8f, 13f)
-    val percentFontSp = (w * 0.060f).coerceIn(11f, 20f)
-    val barHeightDp = (h * 0.10f).toInt().coerceIn(8, 20)
-    val footerFontSp = (w * 0.032f).coerceIn(6f, 10f)
-    Column(
-        modifier = GlanceModifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)
-    ) {
-        // Header
-        Row(
-            modifier = GlanceModifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ClaudeTitle(sizeSp = titleSizeSp, heightDp = titleHeightDp, suffix = " Usage")
-            Spacer(modifier = GlanceModifier.defaultWeight())
-            SkeuomorphicRefreshButton(sizeDp = refreshButtonDp)
-        }
-
-        // Bars centered in remaining space
-        Box(
-            modifier = GlanceModifier.defaultWeight().fillMaxWidth(),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(modifier = GlanceModifier.fillMaxWidth()) {
-                BarRow(label = "5 Hour", period = data.response.fiveHour, isGreen = true, labelFontSp = labelFontSp, resetFontSp = resetFontSp, percentFontSp = percentFontSp, barHeightDp = barHeightDp)
-                Spacer(modifier = GlanceModifier.height(8.dp))
-                BarRow(label = "7 Day", period = data.response.sevenDay, isGreen = false, labelFontSp = labelFontSp, resetFontSp = resetFontSp, percentFontSp = percentFontSp, barHeightDp = barHeightDp)
+        if (tick != null) {
+            Row(modifier = GlanceModifier.fillMaxSize()) {
+                Spacer(GlanceModifier.width((wDp * tick - 1f).coerceIn(0f, wDp - 2f).dp))
+                Box(modifier = GlanceModifier.width(2.dp).fillMaxHeight().background(p.onSurface)) {}
             }
         }
-
-        // Footer always at bottom
-        Row(
-            modifier = GlanceModifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = if (isStale) "⚠ Data may be outdated" else "Updated ${formatUpdatedTime(data.fetchedAt)}",
-                style = TextStyle(color = ColorProvider(if (isStale) ORANGE else TEXT_GREY), fontSize = footerFontSp.sp)
-            )
-        }
     }
-}
-
-@Composable
-private fun BarRow(
-    label: String,
-    period: UsagePeriod,
-    isGreen: Boolean,
-    labelFontSp: Float = 14f,
-    resetFontSp: Float = 10f,
-    percentFontSp: Float = 15f,
-    barHeightDp: Int = 14
-) {
-    val accentColor = if (isGreen) GREEN else ORANGE
-    val colorInt = if (isGreen) GREEN_INT else ORANGE_INT
-
-    Row(
-        modifier = GlanceModifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = TextStyle(color = ColorProvider(TEXT_WHITE), fontWeight = FontWeight.Medium, fontSize = labelFontSp.sp)
-        )
-        Spacer(modifier = GlanceModifier.defaultWeight())
-        Text(
-            text = "Resets ${period.formatResetTime()}",
-            style = TextStyle(color = ColorProvider(TEXT_GREY), fontSize = resetFontSp.sp)
-        )
-        Spacer(modifier = GlanceModifier.width(6.dp))
-        Text(
-            text = "${period.percent}%",
-            style = TextStyle(color = ColorProvider(accentColor), fontWeight = FontWeight.Bold, fontSize = percentFontSp.sp)
-        )
-    }
-
-    Spacer(modifier = GlanceModifier.height(4.dp))
-
-    val barBitmap = drawGlowingBar(fraction = period.fraction.toFloat(), colorInt = colorInt)
-    Image(
-        provider = ImageProvider(barBitmap),
-        contentDescription = null,
-        modifier = GlanceModifier.fillMaxWidth().height(barHeightDp.dp),
-        contentScale = ContentScale.FillBounds
-    )
-}
-
-private fun drawGlowingBar(
-    fraction: Float,
-    colorInt: Int,
-    widthPx: Int = 900,
-    heightPx: Int = 48
-): Bitmap {
-    val totalHeight = heightPx + 16
-    val bitmap = Bitmap.createBitmap(widthPx, totalHeight, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    val yOffset = 8f
-    val radius = heightPx / 2f
-
-    val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.5f
-        color = 0xFF333333.toInt()
-    }
-    canvas.drawRoundRect(
-        RectF(1f, yOffset + 1f, widthPx - 1f, yOffset + heightPx - 1f),
-        radius, radius, outlinePaint
-    )
-
-    val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF2A2A2A.toInt()
-    }
-    canvas.drawRoundRect(
-        RectF(2f, yOffset + 2f, widthPx - 2f, yOffset + heightPx - 2f),
-        radius - 1, radius - 1, trackPaint
-    )
-
-    if (fraction > 0.02f) {
-        val fillWidth = (widthPx * fraction).coerceAtLeast(heightPx.toFloat())
-
-        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = (colorInt and 0x00FFFFFF) or 0x50000000
-            maskFilter = BlurMaskFilter(12f, BlurMaskFilter.Blur.NORMAL)
-        }
-        canvas.drawRoundRect(
-            RectF(2f, yOffset, fillWidth, yOffset + heightPx),
-            radius, radius, glowPaint
-        )
-
-        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colorInt }
-        canvas.drawRoundRect(
-            RectF(2f, yOffset + 2f, fillWidth, yOffset + heightPx - 2f),
-            radius - 1, radius - 1, fillPaint
-        )
-
-        val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x30FFFFFF }
-        canvas.drawRoundRect(
-            RectF(4f, yOffset + 3f, fillWidth - 2f, yOffset + heightPx * 0.4f),
-            radius * 0.5f, radius * 0.5f, highlightPaint
-        )
-    }
-
-    return bitmap
-}
-
-// ─── SHARED COMPONENTS ──────────────────────────────────────────────
-
-/** Renders "Claude" in serif bold-italic as a Canvas bitmap */
-@Composable
-private fun ClaudeTitle(sizeSp: Float, heightDp: Int, suffix: String = "") {
-    val bitmap = drawSerifTitle("Claude$suffix", sizeSp)
-    Image(
-        provider = ImageProvider(bitmap),
-        contentDescription = "Claude",
-        modifier = GlanceModifier.height(heightDp.dp),
-        contentScale = ContentScale.Fit
-    )
-}
-
-private fun drawSerifTitle(text: String, sizeSp: Float): Bitmap {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = GOLD_INT
-        textSize = sizeSp
-        typeface = Typeface.create("serif", Typeface.ITALIC)
-        isFakeBoldText = true
-    }
-    val textWidth = paint.measureText(text)
-    val fm = paint.fontMetrics
-    val textHeight = fm.descent - fm.ascent
-    val bitmap = Bitmap.createBitmap(
-        (textWidth + 6).toInt(),
-        (textHeight + 6).toInt(),
-        Bitmap.Config.ARGB_8888
-    )
-    val canvas = Canvas(bitmap)
-    canvas.drawText(text, 3f, -fm.ascent + 3f, paint)
-    return bitmap
-}
-
-/** Two-line "Claude" + indented "Usage" for small widget only */
-@Composable
-private fun ClaudeUsageTitle(sizeSp: Float, heightDp: Int) {
-    Column {
-        ClaudeTitle(sizeSp = sizeSp, heightDp = heightDp)
-        Image(
-            provider = ImageProvider(drawSerifTitle("Usage", sizeSp * 0.55f)),
-            contentDescription = "Usage",
-            modifier = GlanceModifier.height((heightDp * 0.6f).toInt().dp).padding(start = 8.dp),
-            contentScale = ContentScale.Fit
-        )
-    }
-}
-
-/** Skeuomorphic refresh button: gradient outer ring + recessed inner circle */
-@Composable
-private fun SkeuomorphicRefreshButton(sizeDp: Int) {
-    val bitmap = drawSkeuomorphicButton(sizeDp * 3)
-    Image(
-        provider = ImageProvider(bitmap),
-        contentDescription = "Refresh",
-        modifier = GlanceModifier
-            .size(sizeDp.dp)
-            .clickable(actionRunCallback<ForceRefreshAction>()),
-        contentScale = ContentScale.Fit
-    )
-}
-
-private fun drawSkeuomorphicButton(sizePx: Int): Bitmap {
-    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    val cx = sizePx / 2f
-    val cy = sizePx / 2f
-
-    // Outer ring: brighter gradient (raised look)
-    val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = LinearGradient(
-            cx, 0f, cx, sizePx.toFloat(),
-            0xFF555560.toInt(), 0xFF28282E.toInt(),
-            Shader.TileMode.CLAMP
-        )
-    }
-    canvas.drawCircle(cx, cy, sizePx / 2f, outerPaint)
-
-    // Inner circle: opposite gradient (recessed look), brighter
-    val innerR = sizePx / 2f - (sizePx * 0.14f)
-    val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = LinearGradient(
-            cx, cy - innerR, cx, cy + innerR,
-            0xFF222230.toInt(), 0xFF3A3A48.toInt(),
-            Shader.TileMode.CLAMP
-        )
-    }
-    canvas.drawCircle(cx, cy, innerR, innerPaint)
-
-    // Top highlight on the outer ring for glossiness
-    val glossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x22FFFFFF // 13% white
-    }
-    canvas.drawArc(
-        RectF(2f, 2f, sizePx - 2f, sizePx - 2f),
-        -160f, 140f, true, glossPaint
-    )
-    canvas.drawCircle(cx, cy, innerR, innerPaint)
-
-    // Refresh icon — bigger, centered, thicker
-    val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = GOLD_INT
-        textSize = sizePx * 0.50f
-        textAlign = Paint.Align.CENTER
-        strokeWidth = 2f
-        style = Paint.Style.FILL_AND_STROKE
-    }
-    val iconFm = iconPaint.fontMetrics
-    val iconY = cy - (iconFm.ascent + iconFm.descent) / 2
-    canvas.drawText("\u21BB", cx, iconY, iconPaint)
-
-    return bitmap
-}
-
-// ─── HELPERS ────────────────────────────────────────────────────────
-
-private fun formatUpdatedTime(fetchedAt: Long): String {
-    return SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(fetchedAt))
 }
