@@ -1,0 +1,73 @@
+package com.claudewidget.ui
+
+import androidx.compose.ui.graphics.Color
+import java.time.Duration
+
+/** Shared color rules for the app and widgets. */
+object UsageColors {
+    // Fixed warning colors (spec): dark theme amber/red, light theme amber/red.
+    val AmberDark = Color(0xFFFFB300)
+    val RedDark = Color(0xFFFF5449)
+    val AmberLight = Color(0xFF9A5B00)
+    val RedLight = Color(0xFFC62828)
+
+    // Neutral fallback when wallpaper colors are off or unavailable (< Android 12).
+    val NeutralPrimaryLight = Color(0xFF455A64)
+    val NeutralPrimaryDark = Color(0xFFB0BEC5)
+    val NeutralBgLight = Color(0xFFF1F3F4)
+    val NeutralBgDark = Color(0xFF1F2124)
+    val NeutralOnSurfaceLight = Color(0xFF1B1C1E)
+    val NeutralOnSurfaceDark = Color(0xFFE3E3E6)
+    val NeutralTrackLight = Color(0xFFDCE0E3)
+    val NeutralTrackDark = Color(0xFF3A3D42)
+
+    enum class Level { Normal, Warn, Critical }
+
+    /** primary below 75%, amber 75–89%, red 90%+. */
+    fun level(percent: Int): Level = when {
+        percent >= 90 -> Level.Critical
+        percent >= 75 -> Level.Warn
+        else -> Level.Normal
+    }
+
+    fun amber(dark: Boolean) = if (dark) AmberDark else AmberLight
+    fun red(dark: Boolean) = if (dark) RedDark else RedLight
+}
+
+/** "2h 10m", "45m", "3d 4h". */
+fun formatDuration(d: Duration?): String {
+    if (d == null) return "—"
+    val totalMin = d.toMinutes().coerceAtLeast(0)
+    val days = totalMin / (60 * 24)
+    val hours = (totalMin / 60) % 24
+    val mins = totalMin % 60
+    return when {
+        days > 0 -> "${days}d ${hours}h"
+        hours > 0 -> "${hours}h ${mins}m"
+        else -> "${mins}m"
+    }
+}
+
+/** "~18h" style rounding for the pace alert. */
+fun formatHoursApprox(hours: Double): String =
+    if (hours < 1.0) "<1h" else "~${Math.round(hours)}h"
+
+fun formatUpdatedAgo(fetchedAt: Long, now: Long = System.currentTimeMillis()): String {
+    val mins = ((now - fetchedAt) / 60_000L).coerceAtLeast(0)
+    return when {
+        mins < 1 -> "Updated just now"
+        mins < 60 -> "Updated ${mins}m ago"
+        else -> "Updated ${mins / 60}h ago"
+    }
+}
+
+/** "12.5 of 500 used", "on", "off". Units are whatever the API reports. */
+fun formatExtraUsage(isEnabled: Boolean, used: Double?, limit: Double?): String {
+    if (!isEnabled) return "Extra usage off"
+    fun n(v: Double) = if (v == Math.floor(v)) v.toLong().toString() else String.format("%.2f", v)
+    return when {
+        used != null && limit != null -> "Extra usage ${n(used)} of ${n(limit)}"
+        used != null -> "Extra usage on · ${n(used)} used"
+        else -> "Extra usage on"
+    }
+}
