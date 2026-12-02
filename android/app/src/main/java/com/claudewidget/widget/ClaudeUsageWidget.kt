@@ -53,10 +53,10 @@ import com.claudewidget.ui.UsageColors
 import com.claudewidget.ui.formatDuration
 import com.claudewidget.ui.formatExtraUsage
 import com.claudewidget.ui.formatHoursApprox
+import com.claudewidget.ui.formatLimitDay
 import com.claudewidget.ui.formatProductLine
 import com.claudewidget.ui.formatResetDay
 import com.claudewidget.ui.formatUpdatedAgo
-import java.text.SimpleDateFormat
 import java.time.Instant
 import java.util.Date
 import java.util.Locale
@@ -302,7 +302,7 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
     val barW = contentW - ringColW - 12f
 
     val pace = s.pace(now)
-    val paceText = pace.limitAt?.let { "At this pace: weekly limit ~${SimpleDateFormat("EEE", Locale.getDefault()).format(Date.from(it))}" }
+    val paceText = pace.limitAt?.let { "At this pace: weekly limit ~${formatLimitDay(it)}" }
         ?: "On pace"
     val footer = listOfNotNull(
         paceText,

@@ -88,8 +88,12 @@ fun formatResetDay(context: Context, reset: Instant?): String {
 }
 
 /** "this afternoon", "tonight", "tomorrow morning", "Sat morning". */
-fun formatRunOut(at: Instant, now: Instant = Instant.now()): String {
-    val zone = ZoneId.systemDefault()
+fun formatRunOut(
+    at: Instant,
+    now: Instant = Instant.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault()
+): String {
     val t = at.atZone(zone)
     val part = when (t.hour) {
         in 5..11 -> "morning"
@@ -101,9 +105,13 @@ fun formatRunOut(at: Instant, now: Instant = Instant.now()): String {
     return when (days) {
         0L -> if (part == "night") "tonight" else "this $part"
         1L -> "tomorrow $part"
-        else -> t.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())) + " " + part
+        else -> formatLimitDay(at, zone, locale) + " " + part
     }
 }
+
+/** Local short day name of [at], e.g. "Fri". Used for the 4×2 "~Fri" and the app headline. */
+fun formatLimitDay(at: Instant, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String =
+    at.atZone(zone).format(DateTimeFormatter.ofPattern("EEE", locale))
 
 /** amount_minor × 10^-exponent in the locale's currency format, e.g. 1240/USD/2 → "$12.40". */
 fun formatMoney(m: Money, locale: Locale = Locale.getDefault()): String {

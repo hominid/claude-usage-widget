@@ -20,10 +20,18 @@ data class Quota(
     val label: String,
     val utilization: Double,
     val resetsAt: Instant?,
-    val period: Duration
+    val period: Duration,
+    /** utilization_precise when the API sends it (e.g. 23.6 vs utilization 24.0). */
+    val utilizationPrecise: Double? = null
 ) {
+    /** Best available value: utilization_precise, falling back to utilization. */
+    val exact: Double get() = utilizationPrecise ?: utilization
+
+    /** Displayed % stays the API's own rounded utilization, matching claude.ai. */
     val percent: Int get() = utilization.toInt().coerceIn(0, 100)
-    val fraction: Float get() = (utilization / 100.0).coerceIn(0.0, 1.0).toFloat()
+
+    /** Ring/bar fill uses the precise value. */
+    val fraction: Float get() = (exact / 100.0).coerceIn(0.0, 1.0).toFloat()
 
     /** 1 - (resets_at - now) / period, clamped to 0..1. Null when resets_at is unknown. */
     fun elapsedFraction(now: Instant = Instant.now()): Float? {
@@ -100,7 +108,7 @@ private val FIVE_HOURS: Duration = Duration.ofHours(5)
 private val SEVEN_DAYS: Duration = Duration.ofDays(7)
 
 /**
- * Pace rule: rate = utilization / elapsed hours (only once more than 5% of the
+ * Pace rule (on utilization_precise when present): rate = utilization / elapsed hours (only once more than 5% of the
  * week has passed); hours to limit = (100 - utilization) / rate. Alert when that
  * is under 24 h and before the reset.
  */
@@ -111,9 +119,9 @@ fun computePace(week: Quota?, now: Instant = Instant.now()): WeeklyPace {
     val left = week.timeLeft(now) ?: return none
     if (elapsed <= 0.05f) return none
     val elapsedHours = elapsed * (SEVEN_DAYS.toMinutes() / 60.0)
-    val rate = week.utilization / elapsedHours
+    val rate = week.exact / elapsedHours
     if (rate <= 0.0) return none
-    val hoursToLimit = ((100.0 - week.utilization) / rate).coerceAtLeast(0.0)
+    val hoursToLimit = ((100.0 - week.exact) / rate).coerceAtLeast(0.0)
     val hoursToReset = left.toMinutes() / 60.0
     val beforeReset = hoursToLimit < hoursToReset
     val limitAt = if (beforeReset) now.plusSeconds((hoursToLimit * 3600).toLong()) else null
@@ -203,7 +211,8 @@ object UsageParser {
             label = labelFor(key),
             utilization = util,
             resetsAt = resetRaw?.let(::parseInstant),
-            period = period
+            period = period,
+            utilizationPrecise = (obj["utilization_precise"] as? JsonPrimitive)?.doubleOrNull
         )
     }
 
