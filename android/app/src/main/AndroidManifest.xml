@@ -55,5 +55,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/planner_widget_info" />
         </receiver>
+
+        <!-- Quick Settings tile: session % and time left -->
+        <service
+            android:name=".tile.UsageTileService"
+            android:label="@string/tile_label"
+            android:icon="@drawable/ic_tile_ring"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

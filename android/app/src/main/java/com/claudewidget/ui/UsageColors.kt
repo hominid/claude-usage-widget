@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 import com.claudewidget.data.ExtraUsage
 import com.claudewidget.data.Money
 import com.claudewidget.data.ProductUsage
+import com.claudewidget.data.Quota
 import com.claudewidget.data.Spend
 import java.math.BigDecimal
 import java.text.NumberFormat
@@ -165,4 +166,13 @@ fun formatProductLine(products: List<ProductUsage>): String? {
     val active = products.filter { it.limitPercent > 0 }
     if (active.isEmpty()) return null
     return active.joinToString(" · ") { "${shortProductName(it.displayName)} ${it.limitPercent}%" }
+}
+
+/**
+ * Quick Settings tile subtitle: "15% · 4h 2m", the same % and [formatDuration]
+ * the widgets show. "Tap to sign in" when signed out or there's no session data.
+ */
+fun formatTileSubtitle(signedIn: Boolean, session: Quota?, now: Instant = Instant.now()): String {
+    if (!signedIn || session == null) return "Tap to sign in"
+    return "${session.percent}% · ${formatDuration(session.timeLeft(now))}"
 }

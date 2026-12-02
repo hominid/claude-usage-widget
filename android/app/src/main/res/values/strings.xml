@@ -7,4 +7,5 @@
     <string name="widget_desc_ring">Session ring with time left</string>
     <string name="widget_desc_medium">Session ring and weekly bar</string>
     <string name="widget_desc_planner">Session, every weekly quota and your pace</string>
+    <string name="tile_label">Claude usage</string>
 </resources>
