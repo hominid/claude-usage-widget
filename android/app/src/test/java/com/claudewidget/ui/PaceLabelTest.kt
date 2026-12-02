@@ -67,22 +67,31 @@ class PaceLabelTest {
     }
 
     @Test
-    fun `local midnight - day name flips at local, not UTC, midnight`() {
+    fun `small hours count as the previous day night`() {
         val now = Instant.parse("2026-12-02T23:27:21Z") // Wed 5:27 PM Chicago
         val friLate = Instant.parse("2026-12-05T05:59:00Z") // Fri 11:59 PM Chicago, Sat in UTC
-        val satEarly = Instant.parse("2026-12-05T06:01:00Z") // Sat 12:01 AM Chicago
+        val satEarly = Instant.parse("2026-12-05T06:30:00Z") // Sat 12:30 AM Chicago
+        val satLast = Instant.parse("2026-12-05T10:59:00Z") // Sat 4:59 AM Chicago
+        val satMorning = Instant.parse("2026-12-05T11:00:00Z") // Sat 5:00 AM Chicago
         assertEquals("Fri", formatLimitDay(friLate, chicago, Locale.US))
         assertEquals("Fri night", formatRunOut(friLate, now, chicago, Locale.US))
-        assertEquals("Sat", formatLimitDay(satEarly, chicago, Locale.US))
-        assertEquals("Sat night", formatRunOut(satEarly, now, chicago, Locale.US))
+        assertEquals("Fri", formatLimitDay(satEarly, chicago, Locale.US))
+        assertEquals("Fri night", formatRunOut(satEarly, now, chicago, Locale.US))
+        assertEquals("Fri night", formatRunOut(satLast, now, chicago, Locale.US))
+        assertEquals("Sat", formatLimitDay(satMorning, chicago, Locale.US))
+        assertEquals("Sat morning", formatRunOut(satMorning, now, chicago, Locale.US))
     }
 
     @Test
-    fun `local midnight - today vs tomorrow uses local dates`() {
-        val at = Instant.parse("2026-12-03T06:30:00Z") // Thu 12:30 AM Chicago
-        // Wed 11:59 PM Chicago (already Thu in UTC): run-out is tomorrow locally.
-        assertEquals("tomorrow night", formatRunOut(at, Instant.parse("2026-12-03T05:59:00Z"), chicago, Locale.US))
-        // Thu 12:01 AM Chicago: same local day.
+    fun `tonight and tomorrow use the same 5 AM boundary for now`() {
+        val at = Instant.parse("2026-12-03T06:30:00Z") // Thu 12:30 AM Chicago -> Wed night
+        // Wed 11:59 PM Chicago (already Thu in UTC): still tonight.
+        assertEquals("tonight", formatRunOut(at, Instant.parse("2026-12-03T05:59:00Z"), chicago, Locale.US))
+        // Thu 12:01 AM Chicago: also still tonight (both before 5 AM).
         assertEquals("tonight", formatRunOut(at, Instant.parse("2026-12-03T06:01:00Z"), chicago, Locale.US))
+        // Wed 5:27 PM: 1:30 AM Thu is tonight, not tomorrow.
+        assertEquals("tonight", formatRunOut(Instant.parse("2026-12-03T07:30:00Z"), Instant.parse("2026-12-02T23:27:21Z"), chicago, Locale.US))
+        // Wed 5:27 PM: Thu 9 AM is tomorrow morning.
+        assertEquals("tomorrow morning", formatRunOut(Instant.parse("2026-12-03T15:00:00Z"), Instant.parse("2026-12-02T23:27:21Z"), chicago, Locale.US))
     }
 }
