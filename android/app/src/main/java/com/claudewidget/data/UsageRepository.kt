@@ -67,6 +67,13 @@ object UsageRepository {
         context.usageDataStore.edit { it.clear() }
     }
 
+    /**
+     * The cached usage response body exactly as received (for "Copy raw data").
+     * Only the JSON body is stored here; cookies and headers never are.
+     */
+    suspend fun getCachedRaw(context: Context): String? =
+        context.usageDataStore.data.first()[KEY_RESPONSE_JSON]
+
     /** Read cached UsageData -- returns null if nothing is stored yet */
     suspend fun getCached(context: Context): UsageData? {
         val prefs = context.usageDataStore.data.first()

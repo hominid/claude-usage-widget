@@ -1,9 +1,12 @@
 package com.claudewidget.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -33,6 +36,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -142,7 +146,8 @@ class MainActivity : ComponentActivity() {
                             ui.usage = null
                             ui.error = null
                         }
-                    }
+                    },
+                    onCopyRaw = { scope.launch { copyRawData() } }
                 )
             }
         }
@@ -166,6 +171,18 @@ class MainActivity : ComponentActivity() {
         } finally {
             ui.refreshing = false
         }
+    }
+
+    /** Copies the cached usage response body only; cookies and headers are never stored with it. */
+    private suspend fun copyRawData() {
+        val raw = UsageRepository.getCachedRaw(this)
+        if (raw == null) {
+            Toast.makeText(this, "No usage data yet", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText("Claude usage JSON", raw))
+        Toast.makeText(this, "Usage data copied", Toast.LENGTH_SHORT).show()
     }
 
     private suspend fun fetchOnce() {
@@ -253,7 +270,8 @@ private fun DashboardScreen(
     onWallpaperColors: (Boolean) -> Unit,
     onLogin: () -> Unit,
     onRefresh: () -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    onCopyRaw: () -> Unit
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -282,6 +300,14 @@ private fun DashboardScreen(
             } else {
                 val data = ui.usage
                 if (data != null) {
+                    // Only when the projection reaches 100% before the weekly reset.
+                    data.snapshot.pace().limitAt?.let { at ->
+                        Text(
+                            "At this pace you'll run out ${formatRunOut(at)}",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
                     SessionCard(data)
                     WeekCard(data.snapshot)
                 } else {
@@ -320,10 +346,12 @@ private fun DashboardScreen(
 
             Text(
                 "Refreshes every 15 min and whenever you open the app or tap a widget. " +
-                    "Unofficial app, not made by Anthropic. Your data stays on this phone.",
+                    "Unofficial app, not made by Anthropic. Your data stays on this phone.\n" +
+                    "Based on claude-widget by Stefanos Kontopoulos (MIT).",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
             )
+            TextButton(onClick = onCopyRaw) { Text("Copy raw data") }
         }
     }
 }
@@ -368,6 +396,7 @@ private fun SessionCard(data: UsageData) {
 
 @Composable
 private fun WeekCard(s: UsageSnapshot) {
+    val context = LocalContext.current
     val now = Instant.now()
     AppCard {
         Text("This week", style = MaterialTheme.typography.titleMedium)
@@ -383,6 +412,8 @@ private fun WeekCard(s: UsageSnapshot) {
             }
             Spacer(Modifier.height(6.dp))
             Bar(q, now)
+            Spacer(Modifier.height(4.dp))
+            Text(formatResetDay(context, q.resetsAt), style = MaterialTheme.typography.bodySmall)
         }
         s.extra?.let {
             Spacer(Modifier.height(16.dp))
