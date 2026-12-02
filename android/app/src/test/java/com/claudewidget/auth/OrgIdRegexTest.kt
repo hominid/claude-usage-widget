@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OrgIdRegexTest {
-    private val regex = LoginActivity.ORG_ID_REGEX
+    private val regex = OrgIdPattern.REGEX
 
     @Test
     fun matchesStandardOrgIdUrl() {

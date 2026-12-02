@@ -14,7 +14,7 @@ class LoginActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "LoginActivity"
         private const val LOGIN_URL = "https://claude.ai/login"
-        val ORG_ID_REGEX = Regex("/api/organizations/([0-9a-f-]{36})/")
+        val ORG_ID_REGEX = OrgIdPattern.REGEX
 
         // JS injected after page load to hide the Google sign-in button on the
         // claude.ai login page. Google OAuth does not work inside an embedded

@@ -39,6 +39,9 @@ jobs:
             printf 'keyPassword=%s\n' "$KEYSTORE_PASSWORD"
           } > android/keystore.properties
 
+      - name: Unit tests
+        run: cd android && bash ./gradlew testReleaseUnitTest
+
       - name: Build
         run: cd android && bash ./gradlew assembleRelease
 
