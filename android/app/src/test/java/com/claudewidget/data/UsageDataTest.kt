@@ -77,4 +77,58 @@ class UsageDataTest {
         // only ~3% of the week elapsed -> no projection
         assertNull(computePace(week(20.0, 163, now), now).hoursToLimit)
     }
+
+    // Shape of a real response: null seven_day_* keys, codename fields, the
+    // per-product breakdown and spend.
+    private val breakdownJson = """
+        {
+            "five_hour": { "utilization": 23.0, "resets_at": "2026-12-02T22:00:00+00:00" },
+            "seven_day": { "utilization": 24.0, "resets_at": "2026-12-08T23:00:00+00:00" },
+            "seven_day_oauth_apps": null,
+            "seven_day_opus": null,
+            "seven_day_sonnet": null,
+            "iguana_necktie": null,
+            "tangelo": { "enabled": true },
+            "seven_day_breakdown": { "rows": [
+                { "key": "claude_code", "display_name": "Claude Code", "percent": 36, "percent_of_limit": 9 },
+                { "key": "chats", "display_name": "Chats", "percent": 0, "percent_of_limit": 0 },
+                { "key": "cowork", "display_name": "Cowork", "percent": 64, "percent_of_limit": 15 },
+                { "key": "other", "display_name": "Other", "percent": 0, "percent_of_limit": 0 }
+            ] },
+            "extra_usage": null,
+            "spend": {
+                "used": { "amount_minor": 0, "currency": "USD", "exponent": 2 },
+                "limit": null,
+                "enabled": false,
+                "resets_at": null
+            }
+        }
+    """.trimIndent()
+
+    @Test
+    fun `breakdown is parsed and never treated as a quota`() {
+        val s = UsageParser.parse(breakdownJson)
+        assertEquals(listOf("seven_day"), s.weekly.map { it.key })
+        assertEquals(listOf("Claude Code", "Chats", "Cowork", "Other"), s.products.map { it.displayName })
+        assertEquals(listOf(36.0, 0.0, 64.0, 0.0), s.products.map { it.percent })
+        assertEquals(listOf(9, 0, 15, 0), s.products.map { it.limitPercent })
+        assertEquals(listOf("Claude Code", "Cowork"), s.activeProducts.map { it.displayName })
+        assertNull(s.extra)
+    }
+
+    @Test
+    fun `spend is parsed`() {
+        val spend = UsageParser.parse(breakdownJson).spend!!
+        assertFalse(spend.enabled)
+        assertEquals(Money(0L, "USD", 2), spend.used)
+        assertNull(spend.limit)
+    }
+
+    @Test
+    fun `missing or null breakdown and spend are ignored`() {
+        val s = UsageParser.parse("""{"seven_day":{"utilization":5.0,"resets_at":null},"seven_day_breakdown":null,"spend":null}""")
+        assertTrue(s.products.isEmpty())
+        assertNull(s.spend)
+        assertEquals(1, s.weekly.size)
+    }
 }

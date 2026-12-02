@@ -1,11 +1,14 @@
 package com.claudewidget.data
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -52,13 +55,37 @@ data class WeeklyPace(
     val alert: Boolean
 )
 
+/** One row of seven_day_breakdown: a product's share of weekly usage and of the limit. */
+data class ProductUsage(
+    val key: String?,
+    val displayName: String,
+    /** Share of this week's usage, 0..100. */
+    val percent: Double,
+    /** Share of the weekly limit, 0..100. */
+    val percentOfLimit: Double
+) {
+    val limitPercent: Int get() = Math.round(percentOfLimit).toInt().coerceIn(0, 100)
+}
+
+/** A money amount as sent by the API: amount_minor in 10^-exponent units of currency. */
+data class Money(val amountMinor: Long, val currency: String, val exponent: Int)
+
+/** The spend object (extra usage billing). */
+data class Spend(val enabled: Boolean, val used: Money?, val limit: Money?)
+
 data class UsageSnapshot(
     val session: Quota?,
     /** seven_day first, then every seven_day_* that carries a utilization. */
     val weekly: List<Quota>,
-    val extra: ExtraUsage?
+    val extra: ExtraUsage?,
+    /** seven_day_breakdown.rows; empty when the field is missing or null. */
+    val products: List<ProductUsage> = emptyList(),
+    val spend: Spend? = null
 ) {
     val week: Quota? get() = weekly.firstOrNull { it.key == "seven_day" }
+
+    /** Product rows that round to more than 0% of the limit. */
+    val activeProducts: List<ProductUsage> get() = products.filter { it.limitPercent > 0 }
 
     fun pace(now: Instant = Instant.now()): WeeklyPace = computePace(week, now)
 }
@@ -119,6 +146,8 @@ object UsageParser {
 
         val weekly = mutableListOf<Quota>()
         quota(root, "seven_day", SEVEN_DAYS)?.let { weekly += it }
+        // quota() requires an object with a numeric "utilization", so seven_day_breakdown
+        // (rows, no utilization) and null seven_day_* keys never become quotas.
         root.keys.filter { it.startsWith("seven_day_") }.sorted().forEach { key ->
             quota(root, key, SEVEN_DAYS)?.let { weekly += it }
         }
@@ -132,7 +161,37 @@ object UsageParser {
             )
         }
 
-        return UsageSnapshot(session = session, weekly = weekly, extra = extra)
+        val products = ((root["seven_day_breakdown"] as? JsonObject)?.get("rows") as? JsonArray)
+            ?.mapNotNull { el ->
+                val o = el as? JsonObject ?: return@mapNotNull null
+                val name = (o["display_name"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+                val ofLimit = (o["percent_of_limit"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
+                ProductUsage(
+                    key = (o["key"] as? JsonPrimitive)?.contentOrNull,
+                    displayName = name,
+                    percent = (o["percent"] as? JsonPrimitive)?.doubleOrNull ?: 0.0,
+                    percentOfLimit = ofLimit
+                )
+            } ?: emptyList()
+
+        val spend = (root["spend"] as? JsonObject)?.let { obj ->
+            val used = money(obj["used"])
+            val enabled = (obj["enabled"] as? JsonPrimitive)?.booleanOrNull ?: return@let null
+            Spend(enabled = enabled, used = used, limit = money(obj["limit"]))
+        }
+
+        return UsageSnapshot(
+            session = session, weekly = weekly, extra = extra,
+            products = products, spend = spend
+        )
+    }
+
+    private fun money(el: kotlinx.serialization.json.JsonElement?): Money? {
+        val o = el as? JsonObject ?: return null
+        val minor = (o["amount_minor"] as? JsonPrimitive)?.longOrNull ?: return null
+        val currency = (o["currency"] as? JsonPrimitive)?.contentOrNull ?: return null
+        val exponent = (o["exponent"] as? JsonPrimitive)?.intOrNull ?: 2
+        return Money(minor, currency, exponent)
     }
 
     private fun quota(root: JsonObject, key: String, period: Duration): Quota? {
