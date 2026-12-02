@@ -33,10 +33,9 @@ object UsageRepository {
     private val httpClient = OkHttpClient.Builder()
         .certificatePinner(
             CertificatePinner.Builder()
-                .add("claude.ai", "sha256/NYbU7PBwV4y9J67c4guWTki8FJ+uudrXL0a4V4aRcrg=") // Let's Encrypt E5
-                .add("claude.ai", "sha256/0Bbh/jEZSKymTy3kTOhsmlHKBB32EDu1KojrP3YfV9c=") // Let's Encrypt E6
-                .add("claude.ai", "sha256/y7xVm0TVJNahMr2sZydE2jQH8SquXV9yLF9seROHHHU=") // Let's Encrypt E7
-                .add("claude.ai", "sha256/iFvwVyJSxnQdyaUvUERIf+8qk7gRze3612JMwoO3zdU=") // Let's Encrypt E8 (current)
+                .add("claude.ai", "sha256/C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=") // ISRG Root X1
+                .add("claude.ai", "sha256/diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=") // ISRG Root X2
+                .add("claude.ai", "sha256/sCkq5UWXjg+7mKu9lMhhYF5bGLsy7VI/UNW3tccdR7w=") // ISRG Root YE
                 .build()
         )
         .build()
