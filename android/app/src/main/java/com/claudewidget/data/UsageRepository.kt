@@ -14,7 +14,6 @@ import com.claudewidget.auth.CredentialStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import okhttp3.CertificatePinner
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -27,8 +26,6 @@ object UsageRepository {
     private val KEY_RESPONSE_JSON = stringPreferencesKey("response_json")
     private val KEY_FETCHED_AT = longPreferencesKey("fetched_at")
     private val KEY_CANARY = stringPreferencesKey("canary")
-
-    private val json = Json { ignoreUnknownKeys = true }
 
     private val httpClient = OkHttpClient.Builder()
         .certificatePinner(
@@ -53,12 +50,15 @@ object UsageRepository {
         return prefs[KEY_CANARY]
     }
 
-    /** Persist a UsageData object to DataStore (called after successful API fetch) */
-    suspend fun save(context: Context, data: UsageData) {
-        val responseJson = json.encodeToString(UsageResponse.serializer(), data.response)
+    /**
+     * Persist the raw response body. Storing the body (not a fixed model) keeps
+     * quotas the app doesn't know about yet; older caches written as
+     * {five_hour, seven_day} still parse, so an in-place upgrade keeps its data.
+     */
+    private suspend fun saveRaw(context: Context, body: String, fetchedAt: Long) {
         context.usageDataStore.edit { prefs ->
-            prefs[KEY_RESPONSE_JSON] = responseJson
-            prefs[KEY_FETCHED_AT] = data.fetchedAt
+            prefs[KEY_RESPONSE_JSON] = body
+            prefs[KEY_FETCHED_AT] = fetchedAt
         }
     }
 
@@ -73,8 +73,7 @@ object UsageRepository {
         val responseJson = prefs[KEY_RESPONSE_JSON] ?: return null
         val fetchedAt = prefs[KEY_FETCHED_AT] ?: System.currentTimeMillis()
         return try {
-            val response = json.decodeFromString<UsageResponse>(responseJson)
-            UsageData(response = response, fetchedAt = fetchedAt)
+            UsageData(snapshot = UsageParser.parse(responseJson), fetchedAt = fetchedAt)
         } catch (e: Exception) {
             null
         }
@@ -106,9 +105,8 @@ object UsageRepository {
                     in 200..299 -> {
                         val body = r.body?.string()
                             ?: return@use Result.failure(IOException("Empty response body"))
-                        val usageResponse = json.decodeFromString<UsageResponse>(body)
-                        val data = UsageData(response = usageResponse)
-                        save(context, data)
+                        val data = UsageData(snapshot = UsageParser.parse(body))
+                        saveRaw(context, body, data.fetchedAt)
                         Result.success(data)
                     }
                     else -> Result.failure(IOException("HTTP ${r.code}"))

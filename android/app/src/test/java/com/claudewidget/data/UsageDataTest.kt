@@ -1,80 +1,80 @@
 package com.claudewidget.data
 
-import kotlinx.serialization.json.Json
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.OffsetDateTime
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
+import java.time.Duration
+import java.time.Instant
 
 class UsageDataTest {
 
-    private val json = Json { ignoreUnknownKeys = true }
-
     private val sampleJson = """
         {
-            "five_hour": {
-                "utilization": 42.5,
-                "resets_at": "2026-03-23T13:00:00.886839+00:00"
-            },
-            "seven_day": {
-                "utilization": 78.0,
-                "resets_at": "2026-03-30T00:00:00.000000+00:00"
-            },
-            "extra_usage": null,
-            "opus": null
+            "five_hour": { "utilization": 42.5, "resets_at": "2026-03-23T13:00:00.886839+00:00" },
+            "seven_day": { "utilization": 78.0, "resets_at": "2026-03-30T00:00:00.000000+00:00" },
+            "seven_day_opus": { "utilization": 12.0, "resets_at": null },
+            "seven_day_sonnet": { "utilization": 30.0, "resets_at": "2026-03-30T00:00:00+00:00" },
+            "seven_day_oauth_apps": null,
+            "iguana_necktie": null,
+            "extra_usage": { "is_enabled": true, "used_credits": 120.5, "monthly_limit": 500 }
         }
     """.trimIndent()
 
     @Test
-    fun `deserialize full response with unknown keys`() {
-        val response = json.decodeFromString<UsageResponse>(sampleJson)
-        assertNotNull(response)
-        assertEquals(42.5, response.fiveHour.utilization, 0.001)
-        assertEquals(78.0, response.sevenDay.utilization, 0.001)
+    fun `parses known and dynamic quotas and ignores nulls`() {
+        val s = UsageParser.parse(sampleJson)
+        assertEquals(42.5, s.session!!.utilization, 0.001)
+        assertEquals(listOf("seven_day", "seven_day_opus", "seven_day_sonnet"), s.weekly.map { it.key })
+        assertEquals(listOf("All models", "Opus", "Sonnet"), s.weekly.map { it.label })
+        assertNull(s.weekly[1].resetsAt)
+        assertEquals(true, s.extra!!.isEnabled)
+        assertEquals(500.0, s.extra!!.monthlyLimit!!, 0.001)
     }
 
     @Test
-    fun `fraction is utilization divided by 100`() {
-        val period = UsagePeriod(utilization = 5.0, resetsAt = "2026-03-23T13:00:00.000000+00:00")
-        assertEquals(0.05, period.fraction, 0.001)
+    fun `old cached shape still parses`() {
+        val s = UsageParser.parse("""{"five_hour":{"utilization":5.0,"resets_at":null},"seven_day":{"utilization":9.0,"resets_at":null}}""")
+        assertNotNull(s.session)
+        assertEquals(1, s.weekly.size)
+        assertNull(s.extra)
     }
 
     @Test
-    fun `fraction is clamped to 1 when utilization exceeds 100`() {
-        val period = UsagePeriod(utilization = 150.0, resetsAt = "2026-03-23T13:00:00.000000+00:00")
-        assertEquals(1.0, period.fraction, 0.001)
+    fun `unknown suffix label is humanised`() {
+        assertEquals("Oauth thing", UsageParser.labelFor("seven_day_oauth_thing"))
+        assertEquals("OAuth apps", UsageParser.labelFor("seven_day_oauth_apps"))
+    }
+
+    private fun week(util: Double, hoursLeft: Long, now: Instant) =
+        Quota("seven_day", "All models", util, now.plus(Duration.ofHours(hoursLeft)), Duration.ofDays(7))
+
+    @Test
+    fun `elapsed fraction uses period`() {
+        val now = Instant.parse("2026-03-25T00:00:00Z")
+        val q = week(10.0, 84, now) // half the week left
+        assertEquals(0.5f, q.elapsedFraction(now)!!, 0.001f)
+        assertNull(q.copy(resetsAt = null).elapsedFraction(now))
     }
 
     @Test
-    fun `fraction is 0 when utilization is 0`() {
-        val period = UsagePeriod(utilization = 0.0, resetsAt = "2026-03-23T13:00:00.000000+00:00")
-        assertEquals(0.0, period.fraction, 0.001)
+    fun `alert when limit is within 24h and before reset`() {
+        val now = Instant.parse("2026-03-25T00:00:00Z")
+        // 84h elapsed, 80% used -> rate 0.952%/h -> 21h to limit, 84h to reset
+        val pace = computePace(week(80.0, 84, now), now)
+        assertTrue(pace.alert)
+        assertEquals(21.0, pace.hoursToLimit!!, 0.01)
+        assertNotNull(pace.limitAt)
     }
 
     @Test
-    fun `parse ISO-8601 date with fractional seconds`() {
-        val raw = "2026-03-23T13:00:00.886839+00:00"
-        val parsed = OffsetDateTime.parse(raw, DateTimeFormatter.ISO_OFFSET_DATE_TIME)
-        assertEquals(13, parsed.hour)
-        assertEquals(0, parsed.minute)
-    }
-
-    @Test
-    fun `format reset date as day and time in UTC`() {
-        val raw = "2026-03-23T13:00:00.886839+00:00"
-        val parsed = OffsetDateTime.parse(raw, DateTimeFormatter.ISO_OFFSET_DATE_TIME)
-        val formatter = DateTimeFormatter.ofPattern("EEE h:mm a").withZone(ZoneOffset.UTC)
-        val formatted = formatter.format(parsed)
-        assertEquals("Mon 1:00 PM", formatted)
-    }
-
-    @Test
-    fun `serialize UsageData round-trip`() {
-        val period = UsagePeriod(utilization = 50.0, resetsAt = "2026-03-23T13:00:00.000000+00:00")
-        val response = UsageResponse(fiveHour = period, sevenDay = period)
-        val encoded = json.encodeToString(UsageResponse.serializer(), response)
-        val decoded = json.decodeFromString<UsageResponse>(encoded)
-        assertEquals(50.0, decoded.fiveHour.utilization, 0.001)
+    fun `no alert when on pace or too early`() {
+        val now = Instant.parse("2026-03-25T00:00:00Z")
+        assertFalse(computePace(week(30.0, 84, now), now).alert)
+        assertNull(computePace(week(30.0, 84, now), now).limitAt)
+        // only ~3% of the week elapsed -> no projection
+        assertNull(computePace(week(20.0, 163, now), now).hoursToLimit)
     }
 }
