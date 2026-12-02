@@ -40,7 +40,7 @@ jobs:
           } > android/keystore.properties
 
       - name: Unit tests
-        run: cd android && bash ./gradlew testReleaseUnitTest
+        run: cd android && bash ./gradlew testDebugUnitTest
 
       - name: Build
         run: cd android && bash ./gradlew assembleRelease
