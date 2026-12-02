@@ -3,7 +3,14 @@ package com.claudewidget.ui
 import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.ui.graphics.Color
+import com.claudewidget.data.ExtraUsage
+import com.claudewidget.data.Money
+import com.claudewidget.data.ProductUsage
+import com.claudewidget.data.Spend
+import java.math.BigDecimal
+import java.text.NumberFormat
 import java.time.Duration
+import java.util.Currency
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -98,13 +105,43 @@ fun formatRunOut(at: Instant, now: Instant = Instant.now()): String {
     }
 }
 
-/** "12.5 of 500 used", "on", "off". Units are whatever the API reports. */
-fun formatExtraUsage(isEnabled: Boolean, used: Double?, limit: Double?): String {
-    if (!isEnabled) return "Extra usage off"
-    fun n(v: Double) = if (v == Math.floor(v)) v.toLong().toString() else String.format("%.2f", v)
-    return when {
-        used != null && limit != null -> "Extra usage ${n(used)} of ${n(limit)}"
-        used != null -> "Extra usage on · ${n(used)} used"
-        else -> "Extra usage on"
+/** amount_minor × 10^-exponent in the locale's currency format, e.g. 1240/USD/2 → "$12.40". */
+fun formatMoney(m: Money, locale: Locale = Locale.getDefault()): String {
+    val amount = BigDecimal.valueOf(m.amountMinor, m.exponent.coerceAtLeast(0))
+    val currency = (try { Currency.getInstance(m.currency) } catch (_: Exception) { null })
+        ?: return "${amount.toPlainString()} ${m.currency}"
+    val nf = NumberFormat.getCurrencyInstance(locale).apply {
+        this.currency = currency
+        minimumFractionDigits = m.exponent.coerceAtLeast(0)
+        maximumFractionDigits = m.exponent.coerceAtLeast(0)
     }
+    return nf.format(amount)
+}
+
+/**
+ * "Extra usage off", "Extra usage $12.40 of $75.00", "Extra usage $12.40".
+ * Uses spend; when spend is absent, falls back to extra_usage's on/off only.
+ * Null when the response has neither.
+ */
+fun formatExtraUsage(spend: Spend?, extra: ExtraUsage?, locale: Locale = Locale.getDefault()): String? {
+    if (spend != null) {
+        if (!spend.enabled) return "Extra usage off"
+        val used = spend.used ?: return "Extra usage on"
+        val limit = spend.limit
+        return if (limit != null) "Extra usage ${formatMoney(used, locale)} of ${formatMoney(limit, locale)}"
+        else "Extra usage ${formatMoney(used, locale)}"
+    }
+    if (extra != null) return if (extra.isEnabled) "Extra usage on" else "Extra usage off"
+    return null
+}
+
+/** 4×2 widget name: "Claude Code" → "Code"; any other product keeps its display name. */
+fun shortProductName(displayName: String): String =
+    if (displayName == "Claude Code") "Code" else displayName
+
+/** "Code 9% · Cowork 15%", or null when every row rounds to 0% of the limit. */
+fun formatProductLine(products: List<ProductUsage>): String? {
+    val active = products.filter { it.limitPercent > 0 }
+    if (active.isEmpty()) return null
+    return active.joinToString(" · ") { "${shortProductName(it.displayName)} ${it.limitPercent}%" }
 }

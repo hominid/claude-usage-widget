@@ -67,6 +67,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.claudewidget.auth.CredentialStore
 import com.claudewidget.auth.LoginActivity
+import com.claudewidget.data.ProductUsage
 import com.claudewidget.data.Quota
 import com.claudewidget.data.UsageData
 import com.claudewidget.data.UsageRepository
@@ -414,10 +415,13 @@ private fun WeekCard(s: UsageSnapshot) {
             Bar(q, now)
             Spacer(Modifier.height(4.dp))
             Text(formatResetDay(context, q.resetsAt), style = MaterialTheme.typography.bodySmall)
+            if (q.key == "seven_day" && s.activeProducts.isNotEmpty()) {
+                ProductList(s.activeProducts)
+            }
         }
-        s.extra?.let {
+        formatExtraUsage(s.spend, s.extra)?.let {
             Spacer(Modifier.height(16.dp))
-            Text(formatExtraUsage(it.isEnabled, it.usedCredits, it.monthlyLimit), style = MaterialTheme.typography.bodyMedium)
+            Text(it, style = MaterialTheme.typography.bodyMedium)
         }
         Spacer(Modifier.height(12.dp))
         Text("Tick = how much of the week has passed.", style = MaterialTheme.typography.bodySmall)
@@ -488,6 +492,29 @@ private fun Bar(q: Quota, now: Instant) {
             val tw = 2.dp.toPx()
             val x = (size.width * elapsed - tw / 2f).coerceIn(0f, size.width - tw)
             drawRect(tickColor, Offset(x, 0f), Size(tw, size.height))
+        }
+    }
+}
+
+/** "By product" rows from seven_day_breakdown: name, "% of limit", and a thin bar on that share. */
+@Composable
+private fun ProductList(rows: List<ProductUsage>) {
+    Spacer(Modifier.height(12.dp))
+    Text("By product", style = MaterialTheme.typography.labelLarge)
+    rows.forEach { row ->
+        Spacer(Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(row.displayName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Text("${row.limitPercent}% of limit", style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.height(4.dp))
+        val fill = levelColor(row.limitPercent)
+        val track = MaterialTheme.colorScheme.secondaryContainer
+        val fraction = (row.percentOfLimit / 100.0).coerceIn(0.0, 1.0).toFloat()
+        Canvas(modifier = Modifier.fillMaxWidth().height(4.dp)) {
+            val r = CornerRadius(size.height / 2f, size.height / 2f)
+            drawRoundRect(track, Offset.Zero, size, r)
+            drawRoundRect(fill, Offset.Zero, Size(maxOf(size.width * fraction, size.height), size.height), r)
         }
     }
 }

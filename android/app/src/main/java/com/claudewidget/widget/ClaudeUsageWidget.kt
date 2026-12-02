@@ -53,6 +53,7 @@ import com.claudewidget.ui.UsageColors
 import com.claudewidget.ui.formatDuration
 import com.claudewidget.ui.formatExtraUsage
 import com.claudewidget.ui.formatHoursApprox
+import com.claudewidget.ui.formatProductLine
 import com.claudewidget.ui.formatResetDay
 import com.claudewidget.ui.formatUpdatedAgo
 import java.text.SimpleDateFormat
@@ -293,7 +294,10 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
     )
 
     val barRowH = 14f + 2f + 6f + 2f + 13f + 6f // label, bar, "Resets Tue 11 PM", gap
-    val maxBars = floor(bodyH / barRowH).toInt().coerceAtLeast(1)
+    // One extra 10sp line under the All-models bar when any product is above 0% of the limit.
+    val productLine = formatProductLine(s.products)
+    val productLineH = if (productLine != null) 2f + 13f else 0f
+    val maxBars = floor((bodyH - productLineH) / barRowH).toInt().coerceAtLeast(1)
     val bars = s.weekly.take(maxBars)
     val barW = contentW - ringColW - 12f
 
@@ -302,7 +306,7 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
         ?: "On pace"
     val footer = listOfNotNull(
         paceText,
-        s.extra?.let { formatExtraUsage(it.isEnabled, it.usedCredits, it.monthlyLimit) }
+        formatExtraUsage(s.spend, s.extra)
     ).joinToString(" · ")
     val resetText = session?.resetsAt?.let {
         "resets " + android.text.format.DateFormat.getTimeFormat(context).format(Date.from(it))
@@ -361,6 +365,10 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
                     Bar(p, q, barW, 6f, now)
                     Spacer(GlanceModifier.height(2.dp))
                     Text(formatResetDay(context, q.resetsAt), style = text(p, 10f), maxLines = 1)
+                    if (q.key == "seven_day" && productLine != null) {
+                        Spacer(GlanceModifier.height(2.dp))
+                        Text(productLine, style = text(p, 10f), maxLines = 1)
+                    }
                 }
             }
         }
