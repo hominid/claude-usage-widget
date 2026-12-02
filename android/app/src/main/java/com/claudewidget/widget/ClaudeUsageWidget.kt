@@ -68,9 +68,6 @@ const val STALE_THRESHOLD_MS = 2 * 60 * 60 * 1000L // 2 hours
 /** Max edge of a ring bitmap. Keeps the RemoteViews update well under the binder limit. */
 private const val MAX_RING_PX = 220
 
-/** 1×1 ring cap: 256² ARGB ≈ 256 KB per layout; Exact sends ~2 layouts, so ≈ 0.5 MB worst case. */
-private const val MAX_SMALL_RING_PX = 256
-
 /**
  * One responsive widget for all three picker entries (1×1 ring, 2×2, 4×2 planner).
  * The layout is chosen from the real size, so any instance can be resized.
@@ -173,18 +170,9 @@ private fun RingSmall(p: Palette, open: Action, data: UsageData, w: Float, h: Fl
     val now = Instant.now()
     val session = data.snapshot.session
     val pace = data.snapshot.pace(now)
-    // D = smaller reported edge minus the 5dp margin on each side. The bitmap is
-    // drawn at D, but shown with fillMaxSize + Fit, so the ring follows the real
-    // cell even when the launcher reports a smaller size than it draws.
-    val d = (min(w, h) - 10f).coerceAtLeast(36f)
-    val px = (d * context.resources.displayMetrics.density).toInt().coerceAtMost(MAX_SMALL_RING_PX)
+    val d = (min(w, h) - 4f).coerceAtLeast(40f)
+    val px = (d * context.resources.displayMetrics.density).toInt().coerceAtMost(MAX_RING_PX)
     val pct = session?.percent ?: 0
-    // Text sized from D, in dp terms: Glance only takes sp, so divide out the
-    // user's font scale or large-font settings would push the text past the ring.
-    val fontScale = context.resources.configuration.fontScale.coerceAtLeast(0.5f)
-    val pctSp = 0.27f * d / fontScale
-    val lineSp = 0.13f * d / fontScale
-    val showLine = d >= 64f
 
     val bmp = drawRing(
         sizePx = px,
@@ -196,29 +184,22 @@ private fun RingSmall(p: Palette, open: Action, data: UsageData, w: Float, h: Fl
         dotOutlineColor = p.bg.argb(context),
         fillColor = p.bg.argb(context),
         badgeColor = if (pace.alert) p.red.argb(context) else null,
-        strokeRatio = 0.07f
+        strokeRatio = 0.085f
     )
     val line = if (pace.alert && pace.hoursToLimit != null) "Week ${formatHoursApprox(pace.hoursToLimit)}"
     else formatDuration(session?.timeLeft(now))
-    // The second line sits on a narrower chord of the inner circle; 0.13·D fits ~7
-    // characters ("2h 30m"), so longer text ("Week ~18h") shrinks proportionally.
-    val lineSpFit = if (line.length > 7) lineSp * 7f / line.length else lineSp
+    val big = d >= 70f
 
-    Box(
-        modifier = GlanceModifier.fillMaxSize().padding(5.dp).clickable(open),
-        contentAlignment = Alignment.Center
-    ) {
+    Box(modifier = GlanceModifier.fillMaxSize().clickable(open), contentAlignment = Alignment.Center) {
         Image(
             provider = ImageProvider(bmp),
             contentDescription = "Session $pct%, $line",
-            modifier = GlanceModifier.fillMaxSize(),
+            modifier = GlanceModifier.size(d.dp),
             contentScale = ContentScale.Fit
         )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$pct%", style = text(p, pctSp, FontWeight.Bold, TextAlign.Center), maxLines = 1)
-            if (showLine) {
-                Text(line, style = text(p, lineSpFit, align = TextAlign.Center), maxLines = 1)
-            }
+            Text("$pct%", style = text(p, if (big) 17f else 14f, FontWeight.Medium, TextAlign.Center), maxLines = 1)
+            Text(line, style = text(p, if (big) 10f else 9f, align = TextAlign.Center), maxLines = 1)
         }
     }
 }
