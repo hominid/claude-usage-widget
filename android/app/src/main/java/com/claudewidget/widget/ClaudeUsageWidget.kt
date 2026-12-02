@@ -53,6 +53,7 @@ import com.claudewidget.ui.UsageColors
 import com.claudewidget.ui.formatDuration
 import com.claudewidget.ui.formatExtraUsage
 import com.claudewidget.ui.formatHoursApprox
+import com.claudewidget.ui.formatResetDay
 import com.claudewidget.ui.formatUpdatedAgo
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -169,7 +170,8 @@ private fun RingSmall(p: Palette, open: Action, data: UsageData, w: Float, h: Fl
     val now = Instant.now()
     val session = data.snapshot.session
     val pace = data.snapshot.pace(now)
-    val d = (min(w, h) - 4f).coerceAtLeast(40f)
+    // Fill the cell minus ~5dp on each side; the smaller reported edge keeps it a circle.
+    val d = (min(w, h) - 10f).coerceAtLeast(36f)
     val px = (d * context.resources.displayMetrics.density).toInt().coerceAtMost(MAX_RING_PX)
     val pct = session?.percent ?: 0
 
@@ -183,7 +185,7 @@ private fun RingSmall(p: Palette, open: Action, data: UsageData, w: Float, h: Fl
         dotOutlineColor = p.bg.argb(context),
         fillColor = p.bg.argb(context),
         badgeColor = if (pace.alert) p.red.argb(context) else null,
-        strokeRatio = 0.085f
+        strokeRatio = 0.07f
     )
     val line = if (pace.alert && pace.hoursToLimit != null) "Week ${formatHoursApprox(pace.hoursToLimit)}"
     else formatDuration(session?.timeLeft(now))
@@ -197,8 +199,8 @@ private fun RingSmall(p: Palette, open: Action, data: UsageData, w: Float, h: Fl
             contentScale = ContentScale.Fit
         )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$pct%", style = text(p, if (big) 17f else 14f, FontWeight.Medium, TextAlign.Center), maxLines = 1)
-            Text(line, style = text(p, if (big) 10f else 9f, align = TextAlign.Center), maxLines = 1)
+            Text("$pct%", style = text(p, if (big) 24f else 20f, FontWeight.Bold, TextAlign.Center), maxLines = 1)
+            Text(line, style = text(p, if (big) 11f else 10f, align = TextAlign.Center), maxLines = 1)
         }
     }
 }
@@ -274,7 +276,7 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
     val bodyH = h - 2 * padV - headerH - 6f - 4f - footerH
 
     val ringColW = 100f
-    val captionH = 28f
+    val captionH = 32f // two 10sp lines: "5-hour" + "resets 4:30 PM"
     val ringDp = min(bodyH - captionH, 76f).coerceAtLeast(40f)
     val px = (ringDp * context.resources.displayMetrics.density).toInt().coerceAtMost(MAX_RING_PX)
     val pct = session?.percent ?: 0
@@ -288,7 +290,7 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
         dotOutlineColor = p.bg.argb(context)
     )
 
-    val barRowH = 14f + 2f + 6f + 6f
+    val barRowH = 14f + 2f + 6f + 2f + 13f + 6f // label, bar, "Resets Tue 11 PM", gap
     val maxBars = floor(bodyH / barRowH).toInt().coerceAtLeast(1)
     val bars = s.weekly.take(maxBars)
     val barW = contentW - ringColW - 12f
@@ -322,7 +324,11 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
         }
         Spacer(GlanceModifier.height(6.dp))
         Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = GlanceModifier.width(ringColW.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = GlanceModifier.width(ringColW.dp).fillMaxHeight(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Box(modifier = GlanceModifier.size(ringDp.dp), contentAlignment = Alignment.Center) {
                     Image(
                         provider = ImageProvider(bmp),
@@ -333,10 +339,15 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
                     Text("$pct%", style = text(p, if (ringDp >= 64f) 16f else 13f, FontWeight.Medium, TextAlign.Center), maxLines = 1)
                 }
                 Spacer(GlanceModifier.height(2.dp))
-                Text("5-hour · $resetText", style = text(p, 10f, align = TextAlign.Center), maxLines = 2)
+                Text("5-hour", style = text(p, 10f, align = TextAlign.Center), maxLines = 1)
+                Text(resetText, style = text(p, 10f, align = TextAlign.Center), maxLines = 1)
             }
             Spacer(GlanceModifier.width(12.dp))
-            Column(modifier = GlanceModifier.defaultWeight()) {
+            // Explicit fill + center so a short list of bars sits mid-height, not at the top.
+            Column(
+                modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 bars.forEachIndexed { i, q ->
                     if (i > 0) Spacer(GlanceModifier.height(6.dp))
                     Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -346,6 +357,8 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
                     }
                     Spacer(GlanceModifier.height(2.dp))
                     Bar(p, q, barW, 6f, now)
+                    Spacer(GlanceModifier.height(2.dp))
+                    Text(formatResetDay(context, q.resetsAt), style = text(p, 10f), maxLines = 1)
                 }
             }
         }

@@ -1,7 +1,14 @@
 package com.claudewidget.ui
 
+import android.content.Context
+import android.text.format.DateFormat
 import androidx.compose.ui.graphics.Color
 import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 /** Shared color rules for the app and widgets. */
 object UsageColors {
@@ -58,6 +65,36 @@ fun formatUpdatedAgo(fetchedAt: Long, now: Long = System.currentTimeMillis()): S
         mins < 1 -> "Updated just now"
         mins < 60 -> "Updated ${mins}m ago"
         else -> "Updated ${mins / 60}h ago"
+    }
+}
+
+/** "Resets Tue 11 PM", "Resets Tue 11:30 PM", or 24 h "Resets Tue 23:30". */
+fun formatResetDay(context: Context, reset: Instant?): String {
+    if (reset == null) return "Not started"
+    val t = reset.atZone(ZoneId.systemDefault())
+    val pattern = when {
+        DateFormat.is24HourFormat(context) -> "EEE HH:mm"
+        t.minute == 0 -> "EEE h a"
+        else -> "EEE h:mm a"
+    }
+    return "Resets " + t.format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
+}
+
+/** "this afternoon", "tonight", "tomorrow morning", "Sat morning". */
+fun formatRunOut(at: Instant, now: Instant = Instant.now()): String {
+    val zone = ZoneId.systemDefault()
+    val t = at.atZone(zone)
+    val part = when (t.hour) {
+        in 5..11 -> "morning"
+        in 12..16 -> "afternoon"
+        in 17..20 -> "evening"
+        else -> "night"
+    }
+    val days = ChronoUnit.DAYS.between(now.atZone(zone).toLocalDate(), t.toLocalDate())
+    return when (days) {
+        0L -> if (part == "night") "tonight" else "this $part"
+        1L -> "tomorrow $part"
+        else -> t.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())) + " " + part
     }
 }
 
