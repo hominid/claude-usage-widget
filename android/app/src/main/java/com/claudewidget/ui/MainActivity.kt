@@ -36,7 +36,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -59,6 +58,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.unit.dp
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -274,63 +281,69 @@ private fun DashboardScreen(
     onLogout: () -> Unit,
     onCopyRaw: () -> Unit
 ) {
+    val context = LocalContext.current
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        // Sized to fit a Pixel 9 Pro at default font/display size; still scrolls for larger fonts.
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .safeDrawingPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                "Claude usage",
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-            )
-
-            if (!ui.isLoggedIn) {
-                AppCard {
-                    Text("Sign in to see your usage", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Your Claude session stays on this phone.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-            } else {
-                val data = ui.usage
-                if (data != null) {
-                    // Only when the projection reaches 100% before the weekly reset.
-                    data.snapshot.pace().limitAt?.let { at ->
-                        Text(
-                            "At this pace you'll run out ${formatRunOut(at)}",
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
-                    }
-                    SessionCard(data)
-                    WeekCard(data.snapshot)
-                } else {
-                    AppCard {
-                        Text(
-                            if (ui.refreshing) "Loading…" else "No data yet",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                }
+            val data = ui.usage
+            // Title row: "Updated …" (or refresh/error status) right-aligned, small.
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Claude usage", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 val status = when {
+                    !ui.isLoggedIn -> null
                     ui.refreshing -> "Refreshing…"
                     ui.error != null -> ui.error!!
                     data != null -> formatUpdatedAgo(data.fetchedAt)
                     else -> null
                 }
                 if (status != null) {
-                    Text(status, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp))
+                    Text(
+                        status,
+                        style = MaterialTheme.typography.labelSmall,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.padding(start = 8.dp).widthIn(max = 200.dp)
+                    )
                 }
             }
 
-            SettingsCard(wallpaperColors, onWallpaperColors)
+            if (!ui.isLoggedIn) {
+                AppCard {
+                    Text("Sign in to see your usage", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Your Claude session stays on this phone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+            } else if (data != null) {
+                // Only when the projection reaches 100% before the weekly reset.
+                data.snapshot.pace().limitAt?.let { at ->
+                    Text(
+                        "At this pace you'll run out " +
+                            formatRunOut(at, is24Hour = android.text.format.DateFormat.is24HourFormat(context)),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+                SessionCard(data)
+                WeekCard(data.snapshot)
+            } else {
+                AppCard {
+                    Text(if (ui.refreshing) "Loading…" else "No data yet", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+
+            WallpaperRow(wallpaperColors, onWallpaperColors)
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 if (ui.isLoggedIn) {
@@ -345,14 +358,26 @@ private fun DashboardScreen(
                 }
             }
 
+            // Long-press copies the cached usage JSON (response body only; no cookies or headers).
+            val haptics = LocalHapticFeedback.current
             Text(
                 "Refreshes every 15 min and whenever you open the app or tap a widget. " +
                     "Unofficial app, not made by Anthropic. Your data stays on this phone.\n" +
                     "Based on claude-widget by Stefanos Kontopoulos (MIT).",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .pointerInput(Unit) {
+                        detectTapGestures(onLongPress = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onCopyRaw()
+                        })
+                    }
+                    .semantics {
+                        onLongClick(label = "Copy raw usage data") { onCopyRaw(); true }
+                    }
             )
-            TextButton(onClick = onCopyRaw) { Text("Copy raw data") }
         }
     }
 }
@@ -360,11 +385,11 @@ private fun DashboardScreen(
 @Composable
 private fun AppCard(content: @Composable () -> Unit) {
     Card(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(20.dp)) { content() }
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { content() }
     }
 }
 
@@ -374,14 +399,14 @@ private fun SessionCard(data: UsageData) {
     val now = Instant.now()
     val session = data.snapshot.session
     AppCard {
-        Text("Session", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(12.dp))
+        Text("Session", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(6.dp))
         if (session == null) {
             Text("No session data", style = MaterialTheme.typography.bodyMedium)
         } else Row(verticalAlignment = Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.Center) {
-                Ring(session, now, Modifier.size(120.dp))
-                Text("${session.percent}%", style = MaterialTheme.typography.headlineSmall)
+                Ring(session, now, Modifier.size(96.dp))
+                Text("${session.percent}%", style = MaterialTheme.typography.titleLarge)
             }
             Spacer(Modifier.width(20.dp))
             Column {
@@ -389,7 +414,7 @@ private fun SessionCard(data: UsageData) {
                 val reset = session.resetsAt?.let {
                     "Resets " + android.text.format.DateFormat.getTimeFormat(context).format(Date.from(it))
                 } ?: "Not started"
-                Text(reset, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+                Text(reset, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }
@@ -400,49 +425,49 @@ private fun WeekCard(s: UsageSnapshot) {
     val context = LocalContext.current
     val now = Instant.now()
     AppCard {
-        Text("This week", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(12.dp))
+        Text("This week", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(8.dp))
         if (s.weekly.isEmpty()) {
             Text("No weekly data", style = MaterialTheme.typography.bodyMedium)
         }
         s.weekly.forEachIndexed { i, q ->
-            if (i > 0) Spacer(Modifier.height(14.dp))
+            if (i > 0) Spacer(Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
                 Text(q.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 Text("${q.percent}%", style = MaterialTheme.typography.bodyMedium)
             }
-            Spacer(Modifier.height(6.dp))
-            Bar(q, now)
             Spacer(Modifier.height(4.dp))
+            Bar(q, now)
+            Spacer(Modifier.height(2.dp))
             Text(formatResetDay(context, q.resetsAt), style = MaterialTheme.typography.bodySmall)
             if (q.key == "seven_day" && s.activeProducts.isNotEmpty()) {
                 ProductList(s.activeProducts)
             }
         }
         formatExtraUsage(s.spend, s.extra)?.let {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
             Text(it, style = MaterialTheme.typography.bodyMedium)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
         Text("Tick = how much of the week has passed.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
+/** The app's one setting, as a plain row (no card or heading). */
 @Composable
-private fun SettingsCard(wallpaperColors: Boolean, onChange: (Boolean) -> Unit) {
+private fun WallpaperRow(wallpaperColors: Boolean, onChange: (Boolean) -> Unit) {
     val supported = SettingsStore.dynamicColorSupported
-    AppCard {
-        Text("Settings", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Wallpaper colors", style = MaterialTheme.typography.bodyLarge)
-                if (!supported) {
-                    Text("Needs Android 12 or later", style = MaterialTheme.typography.bodySmall)
-                }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Wallpaper colors", style = MaterialTheme.typography.bodyLarge)
+            if (!supported) {
+                Text("Needs Android 12 or later", style = MaterialTheme.typography.bodySmall)
             }
-            Switch(checked = wallpaperColors && supported, onCheckedChange = onChange, enabled = supported)
         }
+        Switch(checked = wallpaperColors && supported, onCheckedChange = onChange, enabled = supported)
     }
 }
 
@@ -499,10 +524,10 @@ private fun Bar(q: Quota, now: Instant) {
 /** "By product" rows from seven_day_breakdown: name, "% of limit", and a thin bar on that share. */
 @Composable
 private fun ProductList(rows: List<ProductUsage>) {
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(8.dp))
     Text("By product", style = MaterialTheme.typography.labelLarge)
     rows.forEach { row ->
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
             Text(row.displayName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             Text("${row.limitPercent}% of limit", style = MaterialTheme.typography.bodySmall)
