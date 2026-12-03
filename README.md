@@ -1,58 +1,80 @@
 # Claude Usage Widget
 
-A native Android app that adds a home screen widget showing your Claude.ai usage limits at a glance — without opening any app.
+Android home-screen widgets and a Quick Settings tile that show your Claude plan usage (5-hour session and weekly limits) at a glance.
 
-> **Platform availability:** Android only for now. iOS support is planned but not yet available as it requires an Apple Developer account.
+Maintained fork of [StefanosKontopoulos/claude-widget](https://github.com/StefanosKontopoulos/claude-widget). Thanks to Stefanos for the original app.
 
----
-
-## Widgets
-
-<table align="center" border="0" cellspacing="0" cellpadding="16">
+<table align="center" border="0" cellspacing="0" cellpadding="12">
   <tr>
-    <td align="center">
-      <img src="screenshots/widget-medium.png" height="260" alt="Medium widget"/>
-      <br/><sub><b>Medium (4×2) — Progress Bars</b></sub>
+    <td align="center" valign="top">
+      <img src="docs/screenshots/widgets.png" width="260" alt="1×1, 2×2 and 4×2 widgets"/>
+      <br/><sub><b>Widgets: 1×1 ring, 2×2, 4×2 weekly planner</b></sub>
     </td>
-    <td align="center">
-      <img src="screenshots/widget-small.png" height="260" alt="Small widget"/>
-      <br/><sub><b>Small (2×2) — Circular Dials</b></sub>
+    <td align="center" valign="top">
+      <img src="docs/screenshots/app.png" width="220" alt="App screen"/>
+      <br/><sub><b>App</b></sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/screenshots/tile.png" width="240" alt="Quick Settings tile"/>
+      <br/><sub><b>Quick Settings tile</b></sub>
     </td>
   </tr>
 </table>
 
+## What's different from upstream
+
+- **Certificate pins:** ISRG root certificates instead of rotating intermediates ([upstream PR #1](https://github.com/StefanosKontopoulos/claude-widget/pull/1)).
+- **1×1 ring widget.**
+- **Elapsed-time markers:** a dot on the rings and a tick on the bars show how much of the window has passed.
+- **Ring color** changes at 75% and 90%.
+- **Weekly pace:** a "run out within 24h" warning and a forecast of when you'll hit the limit.
+- **Usage by product** (Claude Code, Cowork, …).
+- **Per-model weekly quotas** are detected automatically.
+- **Extra-usage spend.**
+- **4×2 weekly planner.**
+- **Quick Settings tile.**
+- **Tap to open and refresh.**
+- **Material You** dynamic color.
+- **Unit-tested, CI-built, signed releases.**
+
+## Install
+
+1. Uninstall any upstream build first. It's signed with a different key, so this one can't install over it.
+2. Download the latest `app-release.apk` from [Releases](https://github.com/hominid/claude-usage-widget/releases) and install it (allow your browser or file manager to install unknown apps when Android asks).
+3. Open the app and sign in.
+4. Add widgets from your home screen's widget picker ("Claude usage ring", "Claude usage", "Claude weekly planner"), and the tile from Quick Settings edit mode ("Claude usage").
+
+Later releases install over the previous one in place; you stay signed in.
+
+## Security notes
+
+- You sign in on the claude.ai website inside the app.
+- The session cookie is stored encrypted on the device.
+- The app talks only to claude.ai.
+- Connections are pinned to the ISRG root certificates.
+- Sign out wipes all stored credentials immediately.
+- No analytics, no tracking, no third-party servers.
+
+Unofficial; not affiliated with Anthropic; uses an undocumented endpoint that may change.
+
+Maintained while I use it; issues welcome.
+
+Built with help from Claude Code; design decisions in [docs/DECISIONS.md](docs/DECISIONS.md).
+
 ---
 
-## Features
-
-- **Auto-refresh** — Updates every 15 minutes in the background
-- **Color-coded** — Green (low), orange (medium) usage indicators
-- **Reset timers** — Shows exactly when your limits reset
-- **Tap to refresh** — Manual refresh button on the widget
-- **Secure** — Session cookie stored encrypted on-device, never leaves your phone
-
----
-
-## Installation
-
-### Option 1: Download APK (easiest)
-
-1. Go to the [Releases](../../releases) page and download the latest `app-release.apk`
-2. On your Android phone, open **Settings → Apps → Special app access → Install unknown apps** and allow your browser or file manager to install APKs
-3. Open the downloaded APK and tap **Install**
-
-> **Note:** Android may warn that the app is from an unknown source. This is expected for any APK installed outside the Play Store. The app is completely safe open source — you can review every line of code in this repo.
-
-### Option 2: Build from source
+## Build from source
 
 ```bash
-git clone https://github.com/StefanosKontopoulos/claude-widget.git
-cd claude-widget/android
+git clone https://github.com/hominid/claude-usage-widget.git
+cd claude-usage-widget/android
 ./gradlew assembleDebug        # macOS / Linux
 gradlew assembleDebug          # Windows
 ```
 
 Install the APK from `app/build/outputs/apk/debug/app-debug.apk`
+
+> The build reads signing settings from `android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) and fails without it, even for debug builds. Create one pointing at your own keystore.
 
 ---
 
@@ -60,7 +82,7 @@ Install the APK from `app/build/outputs/apk/debug/app-debug.apk`
 
 ### 1. Sign in
 
-Open the app and tap **Sign in to Claude**. A login page will appear.
+Open the app and tap **Sign in**. A login page will appear.
 
 > **Important:** When the cookie consent prompt appears, tap **Allow** (or **Accept**). The app uses your browser session cookie to read your usage data — this prompt is part of how that works. If you dismiss it, **! the login will not complete !**
 
@@ -70,17 +92,6 @@ Open the app and tap **Sign in to Claude**. A login page will appear.
 2. Tap **Widgets**
 3. Search for **Claude Widget**
 4. Long-press and drag it to your home screen
-
----
-
-## Security
-
-Your data never leaves your device:
-
-- The session cookie is stored **encrypted on-device** using AES-256 encryption
-- The app makes requests **only to `claude.ai`** — no third-party servers, no analytics, no tracking
-- All connections to `claude.ai` use **certificate pinning** — the app rejects any certificate not issued by a known Let's Encrypt intermediate, blocking MITM interception even from device-trusted proxies
-- You can sign out at any time from the app, which wipes all stored credentials immediately
 
 ---
 
