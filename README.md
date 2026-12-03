@@ -46,6 +46,8 @@ Maintained fork of [StefanosKontopoulos/claude-widget](https://github.com/Stefan
 
 Later releases install over the previous one in place; you stay signed in.
 
+Or install with [Obtainium](https://github.com/ImranR98/Obtainium) for automatic updates: **[Add to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.claudewidget%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fhominid%2Fclaude-usage-widget%22%2C%22author%22%3A%22hominid%22%2C%22name%22%3A%22Claude%20Usage%20Widget%22%7D)**, or in Obtainium tap **Add App** and paste `https://github.com/hominid/claude-usage-widget`.
+
 ## Security notes
 
 - You sign in on the claude.ai website inside the app.

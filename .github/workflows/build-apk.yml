@@ -11,6 +11,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history and tags, for release notes since the previous release tag.
+          fetch-depth: 0
+
+      # Runs first so a forgotten version bump fails in seconds, not after the build.
+      - name: Release version
+        run: |
+          version=$(sed -n 's/^[[:space:]]*versionName = "\(.*\)"[[:space:]]*$/\1/p' android/app/build.gradle.kts)
+          if [ -z "$version" ]; then
+            echo "STOPPED: versionName not found in android/app/build.gradle.kts"
+            exit 1
+          fi
+          tag="v$version"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "STOPPED: bump versionName ($tag already exists)"
+            exit 1
+          fi
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "Releasing $tag"
 
       - uses: actions/setup-java@v4
         with:
@@ -49,6 +68,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "build-${{ github.run_number }}" android/app/build/outputs/apk/release/*.apk \
-            --title "build ${{ github.run_number }}" \
-            --notes "Built from $GITHUB_SHA"
+          # Notes: commit subjects since the previous release's tag, minus version bumps.
+          prev=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // ""')
+          range="HEAD"
+          if [ -n "$prev" ] && git rev-parse -q --verify "refs/tags/$prev" > /dev/null; then
+            range="$prev..HEAD"
+          fi
+          { git log --no-merges --pretty='- %s' "$range" | grep -viE '^- bump (to )?version' || true
+            printf '\nBuilt from %s\n' "$GITHUB_SHA"
+          } > release-notes.md
+          gh release create "$RELEASE_TAG" android/app/build/outputs/apk/release/*.apk \
+            --target "$GITHUB_SHA" \
+            --title "$RELEASE_TAG (build ${{ github.run_number }})" \
+            --notes-file release-notes.md
