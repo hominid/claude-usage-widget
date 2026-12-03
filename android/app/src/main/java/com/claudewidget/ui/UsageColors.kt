@@ -13,7 +13,6 @@ import java.text.NumberFormat
 import java.time.Duration
 import java.util.Currency
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -90,42 +89,37 @@ fun formatResetDay(context: Context, reset: Instant?): String {
     return "Resets " + t.format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
 }
 
-/** Hours 00:00–04:59 belong to the previous day's night (12:30 AM Sat is "Fri night"). */
-private const val NIGHT_ENDS_HOUR = 5
-
-/** The day a moment "belongs to" for people: before 5 AM counts as the previous day. */
-internal fun effectiveDate(t: ZonedDateTime): LocalDate =
-    if (t.hour < NIGHT_ENDS_HOUR) t.toLocalDate().minusDays(1) else t.toLocalDate()
+/** Run-out moment rounded to the nearest hour in [zone] (7:36 PM → 8 PM, 11:40 PM → next day 12 AM). */
+internal fun roundToHour(at: Instant, zone: ZoneId): ZonedDateTime {
+    val t = at.atZone(zone)
+    val floor = t.truncatedTo(ChronoUnit.HOURS)
+    return if (t.minute >= 30) floor.plusHours(1) else floor
+}
 
 /**
- * "this afternoon", "tonight", "tomorrow morning", "Fri night". Both [at] and [now] use
- * the 5 AM day boundary, so 12:30 AM Sat reads "Fri night", and at 12:01 AM a run-out
- * at 2 AM is still "tonight".
+ * App headline time: "today ~9 PM", "tomorrow ~9 AM", or the full weekday,
+ * "Friday ~9 PM". The hour is rounded and the day is the rounded time's local date.
  */
 fun formatRunOut(
     at: Instant,
     now: Instant = Instant.now(),
     zone: ZoneId = ZoneId.systemDefault(),
-    locale: Locale = Locale.getDefault()
+    locale: Locale = Locale.getDefault(),
+    is24Hour: Boolean = false
 ): String {
-    val t = at.atZone(zone)
-    val part = when (t.hour) {
-        in 5..11 -> "morning"
-        in 12..16 -> "afternoon"
-        in 17..20 -> "evening"
-        else -> "night"
+    val t = roundToHour(at, zone)
+    val clock = t.format(DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h a", locale))
+    val day = when (ChronoUnit.DAYS.between(now.atZone(zone).toLocalDate(), t.toLocalDate())) {
+        0L -> "today"
+        1L -> "tomorrow"
+        else -> t.format(DateTimeFormatter.ofPattern("EEEE", locale))
     }
-    val days = ChronoUnit.DAYS.between(effectiveDate(now.atZone(zone)), effectiveDate(t))
-    return when (days) {
-        0L -> if (part == "night") "tonight" else "this $part"
-        1L -> "tomorrow $part"
-        else -> formatLimitDay(at, zone, locale) + " " + part
-    }
+    return "$day ~$clock"
 }
 
-/** Short day name of [at] with the same 5 AM boundary, e.g. "Fri" (4×2 "~Fri", app headline). */
+/** 4×2 "~Fri": short day name of the same hour-rounded run-out time. */
 fun formatLimitDay(at: Instant, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String =
-    effectiveDate(at.atZone(zone)).format(DateTimeFormatter.ofPattern("EEE", locale))
+    roundToHour(at, zone).format(DateTimeFormatter.ofPattern("EEE", locale))
 
 /** amount_minor × 10^-exponent in the locale's currency format, e.g. 1240/USD/2 → "$12.40". */
 fun formatMoney(m: Money, locale: Locale = Locale.getDefault()): String {
