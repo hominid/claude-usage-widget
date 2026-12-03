@@ -12,6 +12,7 @@ import kotlinx.serialization.json.longOrNull
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** One rate-limit window from the usage endpoint (five_hour, seven_day, seven_day_*). */
@@ -210,11 +211,19 @@ object UsageParser {
             key = key,
             label = labelFor(key),
             utilization = util,
-            resetsAt = resetRaw?.let(::parseInstant),
+            resetsAt = resetRaw?.let(::parseInstant)?.let(::roundToMinute),
             period = period,
             utilizationPrecise = (obj["utilization_precise"] as? JsonPrimitive)?.doubleOrNull
         )
     }
+
+    /**
+     * Reset times sometimes arrive just before the minute (…:29:59.9), which a
+     * minute-truncating formatter shows as 9:29 where claude.ai shows 9:30. Rounding
+     * here fixes every surface (widgets, app, tile) at once.
+     */
+    internal fun roundToMinute(t: Instant): Instant =
+        t.plusSeconds(30).truncatedTo(ChronoUnit.MINUTES)
 
     private fun parseInstant(raw: String): Instant? = try {
         OffsetDateTime.parse(raw).toInstant()

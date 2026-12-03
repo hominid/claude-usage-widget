@@ -131,4 +131,21 @@ class UsageDataTest {
         assertNull(s.spend)
         assertEquals(1, s.weekly.size)
     }
+
+    @Test
+    fun `reset times just before the minute round to the nearest minute`() {
+        val s = UsageParser.parse(
+            """{"five_hour":{"utilization":10.0,"resets_at":"2026-12-03T03:29:59.9Z"},
+                "seven_day":{"utilization":5.0,"resets_at":"2026-12-09T04:59:59.95+00:00"},
+                "seven_day_sonnet":{"utilization":1.0,"resets_at":"2026-12-09T05:00:00.230720+00:00"}}"""
+        )
+        assertEquals(Instant.parse("2026-12-03T03:30:00Z"), s.session!!.resetsAt)
+        assertEquals(Instant.parse("2026-12-09T05:00:00Z"), s.week!!.resetsAt)
+        // Just after the minute stays on that minute.
+        assertEquals(Instant.parse("2026-12-09T05:00:00Z"), s.weekly[1].resetsAt)
+        // Shown in Chicago: 9:30 PM, not 9:29 PM.
+        val shown = s.session!!.resetsAt!!.atZone(java.time.ZoneId.of("America/Chicago"))
+            .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.US))
+        assertEquals("9:30 PM", shown)
+    }
 }
