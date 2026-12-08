@@ -31,6 +31,7 @@ Maintained fork of [StefanosKontopoulos/claude-widget](https://github.com/Stefan
 - **Usage by product** (Claude Code, Cowork, …).
 - **Per-model weekly quotas** are detected automatically.
 - **Extra-usage spend.**
+- **Paid-usage mode:** when a limit is reached and usage credits are paying, the ring turns dashed and shows the spend, and the app shows when plan usage resets.
 - **4×2 weekly planner.**
 - **Quick Settings tile.**
 - **Tap to open and refresh.**

@@ -55,6 +55,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -74,6 +75,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.claudewidget.auth.CredentialStore
 import com.claudewidget.auth.LoginActivity
+import com.claudewidget.data.PaidMode
+import com.claudewidget.data.PaidUsage
 import com.claudewidget.data.ProductUsage
 import com.claudewidget.data.Quota
 import com.claudewidget.data.UsageData
@@ -326,16 +329,27 @@ private fun DashboardScreen(
                     )
                 }
             } else if (data != null) {
-                // Only when the projection reaches 100% before the weekly reset.
-                data.snapshot.pace().limitAt?.let { at ->
+                val paid = data.snapshot.paid
+                val is24 = android.text.format.DateFormat.is24HourFormat(context)
+                val headline = when (paid.mode) {
+                    PaidMode.Paid -> "Using paid credits" +
+                        (paid.planResetsAt?.let { " until " + formatResetClock(it, is24Hour = is24) } ?: "")
+                    PaidMode.Capped -> "Spend cap hit" +
+                        (paid.planResetsAt?.let { ". Plan resets " + formatResetClock(it, is24Hour = is24) } ?: "")
+                    // Only when the projection reaches 100% before the weekly reset.
+                    PaidMode.Off -> data.snapshot.pace().limitAt?.let { at ->
+                        "At this pace you'll run out " + formatRunOut(at, is24Hour = is24)
+                    }
+                }
+                if (headline != null) {
                     Text(
-                        "At this pace you'll run out " +
-                            formatRunOut(at, is24Hour = android.text.format.DateFormat.is24HourFormat(context)),
+                        headline,
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
                 }
                 SessionCard(data)
+                if (paid.active) PaidCard(paid)
                 WeekCard(data.snapshot)
             } else {
                 AppCard {
@@ -398,6 +412,9 @@ private fun SessionCard(data: UsageData) {
     val context = LocalContext.current
     val now = Instant.now()
     val session = data.snapshot.session
+    val paid = data.snapshot.paid
+    // The session ring takes the paid style only when the session itself is at 100%.
+    val ringPaid = if (paid.active && session != null && session.utilization >= 100.0) paid.mode else PaidMode.Off
     AppCard {
         Text("Session", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(6.dp))
@@ -405,7 +422,7 @@ private fun SessionCard(data: UsageData) {
             Text("No session data", style = MaterialTheme.typography.bodyMedium)
         } else Row(verticalAlignment = Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.Center) {
-                Ring(session, now, Modifier.size(96.dp))
+                Ring(session, now, Modifier.size(96.dp), ringPaid)
                 Text("${session.percent}%", style = MaterialTheme.typography.titleLarge)
             }
             Spacer(Modifier.width(20.dp))
@@ -444,12 +461,51 @@ private fun WeekCard(s: UsageSnapshot) {
                 ProductList(s.activeProducts)
             }
         }
-        formatExtraUsage(s.spend, s.extra)?.let {
+        // In paid mode the spend has its own card above.
+        if (!s.paid.active) formatExtraUsage(s.spend, s.extra)?.let {
             Spacer(Modifier.height(10.dp))
             Text(it, style = MaterialTheme.typography.bodyMedium)
         }
         Spacer(Modifier.height(6.dp))
         Text("Tick = how much of the week has passed.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** "Paid usage": spend this month, a thin bar in the 75/90 colors, and when plan usage is back. */
+@Composable
+private fun PaidCard(paid: PaidUsage) {
+    val context = LocalContext.current
+    AppCard {
+        Text(
+            if (paid.mode == PaidMode.Capped) "Paid usage · cap hit" else "Paid usage",
+            style = MaterialTheme.typography.titleSmall
+        )
+        formatSpendLine(paid)?.let {
+            Spacer(Modifier.height(6.dp))
+            Text("$it this month", style = MaterialTheme.typography.bodyMedium)
+        }
+        val level = paidLevelPercent(paid)
+        val pct = paid.percent
+        if (level != null && pct != null) {
+            Spacer(Modifier.height(6.dp))
+            val fill = levelColor(level)
+            val track = MaterialTheme.colorScheme.secondaryContainer
+            val fraction = (pct / 100.0).coerceIn(0.0, 1.0).toFloat()
+            Canvas(modifier = Modifier.fillMaxWidth().height(4.dp)) {
+                val r = CornerRadius(size.height / 2f, size.height / 2f)
+                drawRoundRect(track, Offset.Zero, size, r)
+                if (fraction > 0f) {
+                    drawRoundRect(fill, Offset.Zero, Size(maxOf(size.width * fraction, size.height), size.height), r)
+                }
+            }
+        }
+        paid.planResetsAt?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Plan resets " + formatResetClock(it, is24Hour = android.text.format.DateFormat.is24HourFormat(context)),
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
     }
 }
 
@@ -471,9 +527,15 @@ private fun WallpaperRow(wallpaperColors: Boolean, onChange: (Boolean) -> Unit) 
     }
 }
 
+/** Session ring. Paid: full, dashed, primary (same look as the widgets). Capped: full and red. */
 @Composable
-private fun Ring(q: Quota, now: Instant, modifier: Modifier) {
-    val arc = levelColor(q.percent)
+private fun Ring(q: Quota, now: Instant, modifier: Modifier, paid: PaidMode = PaidMode.Off) {
+    val arc = when (paid) {
+        PaidMode.Paid -> MaterialTheme.colorScheme.primary
+        PaidMode.Capped -> UsageColors.red(isSystemInDarkTheme())
+        PaidMode.Off -> levelColor(q.percent)
+    }
+    val fraction = if (paid != PaidMode.Off) 1f else q.fraction
     val track = MaterialTheme.colorScheme.secondaryContainer
     val dot = MaterialTheme.colorScheme.onSurface
     val outline = MaterialTheme.colorScheme.surfaceContainerLow
@@ -486,8 +548,12 @@ private fun Ring(q: Quota, now: Instant, modifier: Modifier) {
         val topLeft = Offset(inset, inset)
         val arcSize = Size(d, d)
         drawArc(track, 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-        if (q.fraction > 0.005f) {
-            drawArc(arc, -90f, 360f * q.fraction, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+        if (paid == PaidMode.Paid) {
+            val seg = (Math.PI * d).toFloat() / 20f
+            val dashes = PathEffect.dashPathEffect(floatArrayOf(seg * 0.68f, seg * 0.32f))
+            drawArc(arc, -90f, 360f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Butt, pathEffect = dashes))
+        } else if (fraction > 0.005f) {
+            drawArc(arc, -90f, 360f * fraction, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
         }
         if (elapsed != null) {
             val r = d / 2f

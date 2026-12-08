@@ -47,3 +47,9 @@ Short notes on what was decided in this fork and why. Newest last.
 
 **Decided:** the tile shows cached data when the panel opens, starts one refresh, and redraws when it finishes.
 **Why:** Android lets a tile update only while the system is listening, which is while Quick Settings is visible. There's no supported way to push updates to it in the background.
+
+## 2026-12-08: Detect paid usage from utilization and spend, not locked_reason
+
+**Decided:** paid mode is five_hour or seven_day at 100%, `spend.enabled` true, and `extra_usage.spend_limit_reached` false. Capped is a window at 100% with `spend_limit_reached` true. In paid mode the ring stays full, dashed, in the primary color, and the time line shows the spend; capped shows a red ring and "Cap hit".
+**Why:** in a real response captured while credits were paying (2026-12-07), `locked_reason` was null on both windows, so it can't tell "paying" from "blocked". A solid red ring stuck at 100% read as blocked while work was in fact continuing on credits.
+**Assumption:** capped also needs a window at 100%. With plan usage left, a used-up credit cap changes nothing you can do, so the rings keep their normal display.

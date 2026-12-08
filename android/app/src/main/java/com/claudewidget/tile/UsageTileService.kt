@@ -10,6 +10,8 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.claudewidget.auth.CredentialStore
+import com.claudewidget.data.PaidMode
+import com.claudewidget.data.PaidUsage
 import com.claudewidget.data.UsageRepository
 import com.claudewidget.ui.MainActivity
 import com.claudewidget.ui.formatTileSubtitle
@@ -102,9 +104,11 @@ class UsageTileService : TileService() {
     private suspend fun render() {
         val tile = qsTile ?: return
         val signedIn = CredentialStore.loadSessionCookie(applicationContext) != null
-        val session = if (signedIn) UsageRepository.getCached(applicationContext)?.snapshot?.session else null
+        val snapshot = if (signedIn) UsageRepository.getCached(applicationContext)?.snapshot else null
+        val session = snapshot?.session
+        val paid = snapshot?.paid ?: PaidUsage.OFF
         val now = Instant.now()
-        val subtitle = formatTileSubtitle(signedIn, session, now)
+        val subtitle = formatTileSubtitle(signedIn, session, now, paid)
         val pct = session?.percent
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -114,18 +118,21 @@ class UsageTileService : TileService() {
             tile.label = "Claude · $subtitle"
         }
         tile.contentDescription = "Claude usage, $subtitle"
-        tile.state = if (pct != null && pct >= ACTIVE_AT_PERCENT) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        // Paid and capped are always ACTIVE, even when only the weekly window is at 100%.
+        tile.state = if (paid.active || (pct != null && pct >= ACTIVE_AT_PERCENT)) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         // Monochrome ring: alpha only, the system tints it for the tile state.
         tile.icon = Icon.createWithBitmap(
             drawRing(
                 sizePx = ICON_PX,
-                fraction = session?.fraction ?: 0f,
+                fraction = if (paid.active) 1f else session?.fraction ?: 0f,
                 elapsed = null,
                 trackColor = 0x55FFFFFF,
                 arcColor = 0xFFFFFFFF.toInt(),
                 dotColor = 0,
                 dotOutlineColor = 0,
-                strokeRatio = 0.16f
+                strokeRatio = 0.16f,
+                // Fewer, larger dashes than the widgets: the icon is small and monochrome.
+                dashes = if (paid.mode == PaidMode.Paid) 12 else 0
             )
         )
         tile.updateTile()

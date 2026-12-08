@@ -44,6 +44,8 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.claudewidget.R
 import com.claudewidget.auth.CredentialStore
+import com.claudewidget.data.PaidMode
+import com.claudewidget.data.PaidUsage
 import com.claudewidget.data.Quota
 import com.claudewidget.data.UsageData
 import com.claudewidget.data.UsageRepository
@@ -54,6 +56,11 @@ import com.claudewidget.ui.formatDuration
 import com.claudewidget.ui.formatExtraUsage
 import com.claudewidget.ui.formatHoursApprox
 import com.claudewidget.ui.formatLimitDay
+import com.claudewidget.ui.formatMoneyShort
+import com.claudewidget.ui.formatPaidRingLine
+import com.claudewidget.ui.formatResetClock
+import com.claudewidget.ui.formatSpendLine
+import com.claudewidget.ui.paidLevelPercent
 import com.claudewidget.ui.formatProductLine
 import com.claudewidget.ui.formatResetDay
 import com.claudewidget.ui.formatUpdatedAgo
@@ -68,6 +75,9 @@ const val STALE_THRESHOLD_MS = 2 * 60 * 60 * 1000L // 2 hours
 
 /** Max edge of a ring bitmap. Keeps the RemoteViews update well under the binder limit. */
 private const val MAX_RING_PX = 220
+
+/** Dash count for the paid-mode ring. */
+private const val PAID_RING_DASHES = 20
 
 /**
  * One responsive widget for all three picker entries (1×1 ring, 2×2, 4×2 planner).
@@ -102,7 +112,22 @@ private class Palette(
         UsageColors.Level.Warn -> amber
         UsageColors.Level.Critical -> red
     }
+
+    /** Ring colour: primary while credits pay (not red: nothing is blocked), red when capped. */
+    fun ring(percent: Int, paid: PaidMode): ColorProvider = when (paid) {
+        PaidMode.Paid -> primary
+        PaidMode.Capped -> red
+        PaidMode.Off -> level(percent)
+    }
 }
+
+/** Ring fill: full in paid and capped mode, else the session fraction. */
+private fun ringFraction(session: Quota?, paid: PaidUsage): Float =
+    if (paid.active) 1f else session?.fraction ?: 0f
+
+/** Ring %: paid mode means a window is at 100%, so the ring says 100% even if the session doesn't. */
+private fun ringPercent(session: Quota?, paid: PaidUsage): Int =
+    if (paid.active) 100 else session?.percent ?: 0
 
 @Composable
 private fun palette(dynamic: Boolean): Palette {
@@ -171,30 +196,35 @@ private fun RingSmall(p: Palette, open: Action, data: UsageData, w: Float, h: Fl
     val now = Instant.now()
     val session = data.snapshot.session
     val pace = data.snapshot.pace(now)
+    val paid = data.snapshot.paid
     val d = (min(w, h) - 4f).coerceAtLeast(40f)
     val px = (d * context.resources.displayMetrics.density).toInt().coerceAtMost(MAX_RING_PX)
-    val pct = session?.percent ?: 0
+    val pct = ringPercent(session, paid)
 
     val bmp = drawRing(
         sizePx = px,
-        fraction = session?.fraction ?: 0f,
+        fraction = ringFraction(session, paid),
         elapsed = session?.elapsedFraction(now),
         trackColor = p.track.argb(context),
-        arcColor = p.level(pct).argb(context),
+        arcColor = p.ring(pct, paid.mode).argb(context),
         dotColor = p.onSurface.argb(context),
         dotOutlineColor = p.bg.argb(context),
         fillColor = p.bg.argb(context),
-        badgeColor = if (pace.alert) p.red.argb(context) else null,
-        strokeRatio = 0.085f
+        // The weekly pace badge is moot once a limit is reached and paid for.
+        badgeColor = if (pace.alert && !paid.active) p.red.argb(context) else null,
+        strokeRatio = 0.085f,
+        dashes = if (paid.mode == PaidMode.Paid) PAID_RING_DASHES else 0
     )
-    val line = if (pace.alert && pace.hoursToLimit != null) "Week ${formatHoursApprox(pace.hoursToLimit)}"
-    else formatDuration(session?.timeLeft(now))
+    val line = formatPaidRingLine(paid)
+        ?: if (pace.alert && pace.hoursToLimit != null) "Week ${formatHoursApprox(pace.hoursToLimit)}"
+        else formatDuration(session?.timeLeft(now))
     val big = d >= 70f
+    val description = if (paid.mode == PaidMode.Paid) "Plan limit reached, paid usage $line" else "Session $pct%, $line"
 
     Box(modifier = GlanceModifier.fillMaxSize().clickable(open), contentAlignment = Alignment.Center) {
         Image(
             provider = ImageProvider(bmp),
-            contentDescription = "Session $pct%, $line",
+            contentDescription = description,
             modifier = GlanceModifier.size(d.dp),
             contentScale = ContentScale.Fit
         )
@@ -218,20 +248,26 @@ private fun Medium(p: Palette, open: Action, data: UsageData, w: Float, h: Float
     val weekBlock = if (week != null) 6f + 15f + 3f + 8f else 0f
     val ringDp = min(contentW, h - 2 * pad - weekBlock).coerceIn(48f, 140f)
     val px = (ringDp * context.resources.displayMetrics.density).toInt().coerceAtMost(MAX_RING_PX)
-    val pct = session?.percent ?: 0
+    val paid = data.snapshot.paid
+    val pct = ringPercent(session, paid)
 
     val bmp = drawRing(
         sizePx = px,
-        fraction = session?.fraction ?: 0f,
+        fraction = ringFraction(session, paid),
         elapsed = session?.elapsedFraction(now),
         trackColor = p.track.argb(context),
-        arcColor = p.level(pct).argb(context),
+        arcColor = p.ring(pct, paid.mode).argb(context),
         dotColor = p.onSurface.argb(context),
         dotOutlineColor = p.bg.argb(context),
         // 2x2 only: dot diameter ~60% of the stroke (radius 0.3), with a proportional halo.
         dotRadiusRatio = 0.30f,
-        dotHaloRatio = 0.11f
+        dotHaloRatio = 0.11f,
+        dashes = if (paid.mode == PaidMode.Paid) PAID_RING_DASHES else 0
     )
+    val line = formatPaidRingLine(paid) ?: formatDuration(session?.timeLeft(now))
+    // "of $75" only when the large ring leaves room for a third line inside it.
+    val ofLimit = paid.limit?.takeIf { paid.mode == PaidMode.Paid && ringDp >= 90f }
+        ?.let { "of ${formatMoneyShort(it)}" }
 
     Column(
         modifier = GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(24.dp)
@@ -241,13 +277,16 @@ private fun Medium(p: Palette, open: Action, data: UsageData, w: Float, h: Float
         Box(modifier = GlanceModifier.fillMaxWidth().defaultWeight(), contentAlignment = Alignment.Center) {
             Image(
                 provider = ImageProvider(bmp),
-                contentDescription = "Session $pct%",
+                contentDescription = if (paid.mode == PaidMode.Paid) "Plan limit reached, paid usage $line" else "Session $pct%",
                 modifier = GlanceModifier.size(ringDp.dp),
                 contentScale = ContentScale.Fit
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("$pct%", style = text(p, if (ringDp >= 90f) 22f else 17f, FontWeight.Medium, TextAlign.Center), maxLines = 1)
-                Text(formatDuration(session?.timeLeft(now)), style = text(p, 11f, align = TextAlign.Center), maxLines = 1)
+                Text(line, style = text(p, 11f, align = TextAlign.Center), maxLines = 1)
+                if (ofLimit != null) {
+                    Text(ofLimit, style = text(p, 10f, align = TextAlign.Center), maxLines = 1)
+                }
             }
         }
         if (week != null) {
@@ -282,22 +321,36 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
     val captionH = 32f // two 10sp lines: "5-hour" + "resets 4:30 PM"
     val ringDp = min(bodyH - captionH, 76f).coerceAtLeast(40f)
     val px = (ringDp * context.resources.displayMetrics.density).toInt().coerceAtMost(MAX_RING_PX)
+    val paid = s.paid
+    // This ring is labelled "5-hour", so it takes the paid style only when the session
+    // itself is at 100%. A weekly limit shows in the Paid usage block alone.
+    val sessionPaid = if (paid.active && (session?.utilization ?: 0.0) >= 100.0) paid.mode else PaidMode.Off
     val pct = session?.percent ?: 0
     val bmp = drawRing(
         sizePx = px,
         fraction = session?.fraction ?: 0f,
         elapsed = session?.elapsedFraction(now),
         trackColor = p.track.argb(context),
-        arcColor = p.level(pct).argb(context),
+        arcColor = p.ring(pct, sessionPaid).argb(context),
         dotColor = p.onSurface.argb(context),
-        dotOutlineColor = p.bg.argb(context)
+        dotOutlineColor = p.bg.argb(context),
+        dashes = if (sessionPaid == PaidMode.Paid) PAID_RING_DASHES else 0
     )
 
     val barRowH = 14f + 2f + 6f + 2f + 13f + 6f // label, bar, "Resets Tue 11 PM", gap
+    val spendLine = formatSpendLine(paid)
+    val spendLevel = paidLevelPercent(paid)
+    val paidResets = paid.planResetsAt?.let {
+        "Plan resets " + formatResetClock(it, now, is24Hour = android.text.format.DateFormat.is24HourFormat(context))
+    } ?: "Plan limit reached"
+    // Gap, "Paid usage  $1.80 of $75.00", thin bar (when there's a limit), "Plan resets 4:30 PM".
+    val paidBlockH = if (paid.active) 6f + 14f + (if (spendLevel != null) 2f + 4f else 0f) + 2f + 13f else 0f
     // One extra 10sp line under the All-models bar when any product is above 0% of the limit.
+    // In paid mode the Paid usage block gets the space first; otherwise unchanged.
     val productLine = formatProductLine(s.products)
+        ?.takeIf { !paid.active || bodyH - paidBlockH - barRowH >= 2f + 13f }
     val productLineH = if (productLine != null) 2f + 13f else 0f
-    val maxBars = floor((bodyH - productLineH) / barRowH).toInt().coerceAtLeast(1)
+    val maxBars = floor((bodyH - productLineH - paidBlockH) / barRowH).toInt().coerceAtLeast(1)
     val bars = s.weekly.take(maxBars)
     val barW = contentW - ringColW - 12f
 
@@ -306,7 +359,8 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
         ?: "On pace"
     val footer = listOfNotNull(
         paceText,
-        formatExtraUsage(s.spend, s.extra)
+        // In paid mode the spend has its own block above.
+        if (paid.active) null else formatExtraUsage(s.spend, s.extra)
     ).joinToString(" · ")
     val resetText = session?.resetsAt?.let {
         "resets " + android.text.format.DateFormat.getTimeFormat(context).format(Date.from(it))
@@ -370,10 +424,44 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
                         Text(productLine, style = text(p, 10f), maxLines = 1)
                     }
                 }
+                if (paid.active) {
+                    Spacer(GlanceModifier.height(6.dp))
+                    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (paid.mode == PaidMode.Capped) "Cap hit" else "Paid usage", style = text(p, 11f), maxLines = 1)
+                        Spacer(GlanceModifier.defaultWeight())
+                        if (spendLine != null) {
+                            Text(spendLine, style = text(p, 11f, FontWeight.Medium), maxLines = 1)
+                        }
+                    }
+                    if (spendLevel != null) {
+                        Spacer(GlanceModifier.height(2.dp))
+                        FractionBar(p, (paid.percent!! / 100.0).toFloat(), p.level(spendLevel), barW, 4f)
+                    }
+                    Spacer(GlanceModifier.height(2.dp))
+                    Text(paidResets, style = text(p, 10f), maxLines = 1)
+                }
             }
         }
         Spacer(GlanceModifier.height(4.dp))
         Text(footer, style = text(p, 11f), maxLines = 1, modifier = GlanceModifier.fillMaxWidth().height(footerH.dp))
+    }
+}
+
+/** Thin track-and-fill bar with no elapsed tick, for the paid-usage spend. */
+@Composable
+private fun FractionBar(p: Palette, fraction: Float, fill: ColorProvider, widthDp: Float, heightDp: Float) {
+    val wDp = widthDp.coerceAtLeast(20f)
+    val fillW = wDp * fraction.coerceIn(0f, 1f)
+    Box(
+        modifier = GlanceModifier.width(wDp.dp).height(heightDp.dp)
+            .cornerRadius((heightDp / 2f).dp).background(p.track)
+    ) {
+        if (fillW > 0f) {
+            Box(
+                modifier = GlanceModifier.width(fillW.coerceAtLeast(heightDp).dp).fillMaxHeight()
+                    .cornerRadius((heightDp / 2f).dp).background(fill)
+            ) {}
+        }
     }
 }
 

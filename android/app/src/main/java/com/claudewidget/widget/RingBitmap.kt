@@ -2,6 +2,7 @@ package com.claudewidget.widget
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import kotlin.math.cos
@@ -25,7 +26,10 @@ internal fun drawRing(
     // Elapsed dot radius and halo, as fractions of the stroke. Defaults keep the
     // 1x1 and 4x2 rings unchanged; the 2x2 passes a smaller dot.
     dotRadiusRatio: Float = 0.62f,
-    dotHaloRatio: Float = 0.22f
+    dotHaloRatio: Float = 0.22f,
+    // Paid mode: split the arc into this many dashes so a full ring that is being
+    // paid for reads differently from a solid ring at 100%. 0 draws a solid arc.
+    dashes: Int = 0
 ): Bitmap {
     val size = sizePx.coerceAtLeast(16)
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -56,7 +60,15 @@ internal fun drawRing(
     val f = fraction.coerceIn(0f, 1f)
     if (f > 0.005f) {
         ringPaint.color = arcColor
+        if (dashes > 0) {
+            val seg = (2f * Math.PI.toFloat() * r) / dashes
+            // Butt caps keep the gaps open; round caps would close them at small sizes.
+            ringPaint.strokeCap = Paint.Cap.BUTT
+            ringPaint.pathEffect = DashPathEffect(floatArrayOf(seg * 0.68f, seg * 0.32f), 0f)
+        }
         c.drawArc(rect, -90f, 360f * f, false, ringPaint)
+        ringPaint.pathEffect = null
+        ringPaint.strokeCap = Paint.Cap.ROUND
     }
 
     if (elapsed != null) {
