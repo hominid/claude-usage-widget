@@ -5,6 +5,8 @@ import android.text.format.DateFormat
 import androidx.compose.ui.graphics.Color
 import com.claudewidget.data.ExtraUsage
 import com.claudewidget.data.Money
+import com.claudewidget.data.PaidMode
+import com.claudewidget.data.PaidUsage
 import com.claudewidget.data.ProductUsage
 import com.claudewidget.data.Quota
 import com.claudewidget.data.Spend
@@ -134,6 +136,53 @@ fun formatMoney(m: Money, locale: Locale = Locale.getDefault()): String {
     return nf.format(amount)
 }
 
+/** Like [formatMoney] but drops the fraction of a whole amount: 7500/USD/2 → "$75", 7550 → "$75.50". */
+fun formatMoneyShort(m: Money, locale: Locale = Locale.getDefault()): String {
+    val exp = m.exponent.coerceAtLeast(0)
+    var unit = 1L
+    repeat(exp) { unit *= 10 }
+    if (exp == 0 || m.amountMinor % unit != 0L) return formatMoney(m, locale)
+    return formatMoney(Money(m.amountMinor / unit, m.currency, 0), locale)
+}
+
+/** "$1.80 of $75.00", "$1.80" without a limit; null when the spend amount is unknown. */
+fun formatSpendLine(paid: PaidUsage, locale: Locale = Locale.getDefault()): String? {
+    val used = paid.used ?: return null
+    val limit = paid.limit ?: return formatMoney(used, locale)
+    return "${formatMoney(used, locale)} of ${formatMoney(limit, locale)}"
+}
+
+/**
+ * Line under the % on the 1×1 and 2×2 rings: the spend ("$1.80") in paid mode,
+ * "Cap hit" when capped, null otherwise (the ring keeps its time-left line).
+ */
+fun formatPaidRingLine(paid: PaidUsage, locale: Locale = Locale.getDefault()): String? = when (paid.mode) {
+    PaidMode.Capped -> "Cap hit"
+    PaidMode.Paid -> paid.used?.let { formatMoney(it, locale) } ?: "Paid"
+    PaidMode.Off -> null
+}
+
+/** Spend percent for the 75/90 colors, or null without a comparable limit. */
+fun paidLevelPercent(paid: PaidUsage): Int? = paid.percent?.toInt()?.coerceIn(0, 100)
+
+/** "4:30 PM" when [at] is today, otherwise "Tue 11 PM"; 24 h: "16:30", "Tue 23:00". */
+fun formatResetClock(
+    at: Instant,
+    now: Instant = Instant.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+    is24Hour: Boolean = false
+): String {
+    val t = at.atZone(zone)
+    val clock = when {
+        is24Hour -> "HH:mm"
+        t.minute == 0 -> "h a"
+        else -> "h:mm a"
+    }
+    val today = t.toLocalDate() == now.atZone(zone).toLocalDate()
+    return t.format(DateTimeFormatter.ofPattern(if (today) clock else "EEE $clock", locale))
+}
+
 /**
  * "Extra usage off", "Extra usage $12.40 of $75.00", "Extra usage $12.40".
  * Uses spend; when spend is absent, falls back to extra_usage's on/off only.
@@ -165,8 +214,19 @@ fun formatProductLine(products: List<ProductUsage>): String? {
 /**
  * Quick Settings tile subtitle: "15% · 4h 2m", the same % and [formatDuration]
  * the widgets show. "Tap to sign in" when signed out or there's no session data.
+ * Paid mode: "100% · $1.80 paid" (a window is at 100% by definition); capped: "Cap hit".
  */
-fun formatTileSubtitle(signedIn: Boolean, session: Quota?, now: Instant = Instant.now()): String {
+fun formatTileSubtitle(
+    signedIn: Boolean,
+    session: Quota?,
+    now: Instant = Instant.now(),
+    paid: PaidUsage = PaidUsage.OFF,
+    locale: Locale = Locale.getDefault()
+): String {
     if (!signedIn || session == null) return "Tap to sign in"
-    return "${session.percent}% · ${formatDuration(session.timeLeft(now))}"
+    return when (paid.mode) {
+        PaidMode.Capped -> "Cap hit"
+        PaidMode.Paid -> paid.used?.let { "100% · ${formatMoney(it, locale)} paid" } ?: "100% · paid"
+        PaidMode.Off -> "${session.percent}% · ${formatDuration(session.timeLeft(now))}"
+    }
 }

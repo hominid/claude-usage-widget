@@ -51,7 +51,9 @@ data class Quota(
 data class ExtraUsage(
     val isEnabled: Boolean,
     val usedCredits: Double?,
-    val monthlyLimit: Double?
+    val monthlyLimit: Double?,
+    /** extra_usage.spend_limit_reached: the monthly cap is used up, so credits stop paying. */
+    val spendLimitReached: Boolean = false
 )
 
 /** Weekly pace projection from seven_day. */
@@ -82,6 +84,39 @@ data class Money(val amountMinor: Long, val currency: String, val exponent: Int)
 /** The spend object (extra usage billing). */
 data class Spend(val enabled: Boolean, val used: Money?, val limit: Money?)
 
+enum class PaidMode {
+    /** Plan usage is left, or credits are off: the normal display. */
+    Off,
+    /** A plan window is at 100% and usage credits are paying. */
+    Paid,
+    /** A plan window is at 100% and the monthly credit cap is used up: blocked. */
+    Capped
+}
+
+/** Paid-usage state for every surface. Build it with [computePaidUsage]. */
+data class PaidUsage(
+    val mode: PaidMode,
+    val used: Money? = null,
+    val limit: Money? = null,
+    /** When plan usage is back: the latest reset among the windows at 100%. */
+    val planResetsAt: Instant? = null
+) {
+    val active: Boolean get() = mode != PaidMode.Off
+
+    /** used / limit × 100, or null without a limit or when the two amounts aren't comparable. */
+    val percent: Double?
+        get() {
+            val u = used ?: return null
+            val l = limit ?: return null
+            if (l.amountMinor <= 0L || u.currency != l.currency || u.exponent != l.exponent) return null
+            return u.amountMinor * 100.0 / l.amountMinor
+        }
+
+    companion object {
+        val OFF = PaidUsage(PaidMode.Off)
+    }
+}
+
 data class UsageSnapshot(
     val session: Quota?,
     /** seven_day first, then every seven_day_* that carries a utilization. */
@@ -97,6 +132,8 @@ data class UsageSnapshot(
     val activeProducts: List<ProductUsage> get() = products.filter { it.limitPercent > 0 }
 
     fun pace(now: Instant = Instant.now()): WeeklyPace = computePace(week, now)
+
+    val paid: PaidUsage get() = computePaidUsage(this)
 }
 
 /** Parsed usage plus the local time it was fetched. */
@@ -127,6 +164,32 @@ fun computePace(week: Quota?, now: Instant = Instant.now()): WeeklyPace {
     val beforeReset = hoursToLimit < hoursToReset
     val limitAt = if (beforeReset) now.plusSeconds((hoursToLimit * 3600).toLong()) else null
     return WeeklyPace(hoursToLimit, limitAt, beforeReset && hoursToLimit < 24.0)
+}
+
+/**
+ * Paid mode: (five_hour ≥ 100 or seven_day ≥ 100) and spend.enabled and not
+ * extra_usage.spend_limit_reached. Capped: a window at 100% and spend_limit_reached.
+ *
+ * locked_reason is deliberately not used: it stays null while credits are paying
+ * (seen in the 2026-12-07 response), so it can't tell paid from blocked.
+ */
+fun computePaidUsage(s: UsageSnapshot): PaidUsage {
+    val exhausted = listOfNotNull(s.session, s.week).filter { it.utilization >= 100.0 }
+    if (exhausted.isEmpty()) return PaidUsage.OFF
+    val capped = s.extra?.spendLimitReached == true
+    val mode = when {
+        capped -> PaidMode.Capped
+        s.spend?.enabled == true -> PaidMode.Paid
+        else -> return PaidUsage.OFF
+    }
+    // With both windows at 100%, plan usage is back only after the later reset.
+    val resets = exhausted.mapNotNull { it.resetsAt }
+    return PaidUsage(
+        mode = mode,
+        used = s.spend?.used,
+        limit = s.spend?.limit,
+        planResetsAt = if (resets.size == exhausted.size) resets.maxOrNull() else null
+    )
 }
 
 object UsageParser {
@@ -166,7 +229,8 @@ object UsageParser {
             ExtraUsage(
                 isEnabled = enabled,
                 usedCredits = (obj["used_credits"] as? JsonPrimitive)?.doubleOrNull,
-                monthlyLimit = (obj["monthly_limit"] as? JsonPrimitive)?.doubleOrNull
+                monthlyLimit = (obj["monthly_limit"] as? JsonPrimitive)?.doubleOrNull,
+                spendLimitReached = (obj["spend_limit_reached"] as? JsonPrimitive)?.booleanOrNull ?: false
             )
         }
 
