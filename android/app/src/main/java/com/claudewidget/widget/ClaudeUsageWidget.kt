@@ -60,6 +60,7 @@ import com.claudewidget.ui.formatLimitDay
 import com.claudewidget.ui.formatMoneyShort
 import com.claudewidget.ui.formatPaidRingLine
 import com.claudewidget.ui.formatResetClock
+import com.claudewidget.ui.formatRingPercent
 import com.claudewidget.ui.formatRingTimeLine
 import com.claudewidget.ui.formatSpendLine
 import com.claudewidget.ui.paidLevelPercent
@@ -205,6 +206,8 @@ private fun RingSmall(p: Palette, open: Action, data: UsageData, w: Float, h: Fl
     val d = (min(w, h) - 4f).coerceAtLeast(40f)
     val px = (d * context.resources.displayMetrics.density).toInt().coerceAtMost(MAX_RING_PX)
     val pct = ringPercent(session, paid)
+    // "—" when the session is unknown (no limits list and no five_hour).
+    val pctText = formatRingPercent(session, paid)
 
     // Badges are moot once a limit is reached and paid for. The weekly pace alert
     // (red) wins; otherwise a per-model limit at 90%+ shows amber, red when used up.
@@ -234,6 +237,7 @@ private fun RingSmall(p: Palette, open: Action, data: UsageData, w: Float, h: Fl
     val description = when {
         paid.mode == PaidMode.Paid -> "Plan limit reached, paid usage $line"
         weekRing -> "Week $pct%, ${formatDuration(session?.timeLeft(now))} left"
+        session == null -> "Session unknown"
         else -> "Session $pct%, $line"
     } + (if (scopedAlert != null && !paid.active) ", a model limit is at $scopedAlert%" else "")
 
@@ -245,7 +249,7 @@ private fun RingSmall(p: Palette, open: Action, data: UsageData, w: Float, h: Fl
             contentScale = ContentScale.Fit
         )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$pct%", style = text(p, if (big) 17f else 14f, FontWeight.Medium, TextAlign.Center), maxLines = 1)
+            Text(pctText, style = text(p, if (big) 17f else 14f, FontWeight.Medium, TextAlign.Center), maxLines = 1)
             Text(line, style = text(p, if (big) 10f else 9f, align = TextAlign.Center), maxLines = 1)
         }
     }
@@ -269,6 +273,7 @@ private fun Medium(p: Palette, open: Action, data: UsageData, w: Float, h: Float
     val px = (ringDp * context.resources.displayMetrics.density).toInt().coerceAtMost(MAX_RING_PX)
     val paid = data.snapshot.paid
     val pct = ringPercent(session, paid)
+    val pctText = formatRingPercent(session, paid)
 
     val bmp = drawRing(
         sizePx = px,
@@ -300,13 +305,14 @@ private fun Medium(p: Palette, open: Action, data: UsageData, w: Float, h: Float
                 contentDescription = when {
                     paid.mode == PaidMode.Paid -> "Plan limit reached, paid usage $line"
                     weekRing -> "Week $pct%"
+                    session == null -> "Session unknown"
                     else -> "Session $pct%"
                 },
                 modifier = GlanceModifier.size(ringDp.dp),
                 contentScale = ContentScale.Fit
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("$pct%", style = text(p, if (ringDp >= 90f) 22f else 17f, FontWeight.Medium, TextAlign.Center), maxLines = 1)
+                Text(pctText, style = text(p, if (ringDp >= 90f) 22f else 17f, FontWeight.Medium, TextAlign.Center), maxLines = 1)
                 Text(line, style = text(p, 11f, align = TextAlign.Center), maxLines = 1)
                 if (ofLimit != null) {
                     Text(ofLimit, style = text(p, 10f, align = TextAlign.Center), maxLines = 1)
@@ -389,9 +395,12 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
         // In paid mode the spend has its own block above.
         if (paid.active) null else formatExtraUsage(s.spend, s.extra)
     ).joinToString(" · ")
-    val resetText = session?.resetsAt?.let {
-        "resets " + android.text.format.DateFormat.getTimeFormat(context).format(Date.from(it))
-    } ?: "not started"
+    val resetText = when {
+        session == null -> "—" // unknown: no limits list and no five_hour
+        else -> session.resetsAt?.let {
+            "resets " + android.text.format.DateFormat.getTimeFormat(context).format(Date.from(it))
+        } ?: "not started"
+    }
 
     Column(
         modifier = GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(24.dp)
@@ -420,11 +429,11 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
                     Box(modifier = GlanceModifier.size(ringDp.dp), contentAlignment = Alignment.Center) {
                         Image(
                             provider = ImageProvider(bmp),
-                            contentDescription = "Session $pct%",
+                            contentDescription = if (session == null) "Session unknown" else "Session $pct%",
                             modifier = GlanceModifier.size(ringDp.dp),
                             contentScale = ContentScale.Fit
                         )
-                        Text("$pct%", style = text(p, if (ringDp >= 64f) 16f else 13f, FontWeight.Medium, TextAlign.Center), maxLines = 1)
+                        Text(formatRingPercent(session), style = text(p, if (ringDp >= 64f) 16f else 13f, FontWeight.Medium, TextAlign.Center), maxLines = 1)
                     }
                     Spacer(GlanceModifier.height(2.dp))
                     Text("5-hour", style = text(p, 10f, align = TextAlign.Center), maxLines = 1)

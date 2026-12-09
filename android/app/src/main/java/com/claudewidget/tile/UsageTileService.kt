@@ -110,7 +110,8 @@ class UsageTileService : TileService() {
         val weekly = snapshot?.weekIsPrimary == true
         val paid = snapshot?.paid ?: PaidUsage.OFF
         val now = Instant.now()
-        val subtitle = formatTileSubtitle(signedIn, session, now, paid, weekly = weekly)
+        // With cached data but no session (and not Ultra), the session is unknown: "Session —".
+        val subtitle = formatTileSubtitle(signedIn, session, now, paid, weekly = weekly, hasData = snapshot != null)
         val pct = session?.percent
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

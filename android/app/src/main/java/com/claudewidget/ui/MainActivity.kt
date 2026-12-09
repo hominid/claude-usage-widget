@@ -447,8 +447,14 @@ private fun SessionCard(data: UsageData) {
     AppCard {
         Text("Session", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(6.dp))
-        if (session == null) {
-            Text("No session data", style = MaterialTheme.typography.bodyMedium)
+        if (session == null) Row(verticalAlignment = Alignment.CenterVertically) {
+            // Unknown: the response has no limits list and no five_hour. Not Ultra.
+            Box(contentAlignment = Alignment.Center) {
+                Ring(null, now, Modifier.size(96.dp))
+                Text("—", style = MaterialTheme.typography.titleLarge)
+            }
+            Spacer(Modifier.width(20.dp))
+            Text("Session unknown", style = MaterialTheme.typography.titleMedium)
         } else Row(verticalAlignment = Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.Center) {
                 Ring(session, now, Modifier.size(96.dp), ringPaid)
@@ -556,20 +562,23 @@ private fun WallpaperRow(wallpaperColors: Boolean, onChange: (Boolean) -> Unit) 
     }
 }
 
-/** Session ring. Paid: full, dashed, primary (same look as the widgets). Capped: full and red. */
+/**
+ * Session ring. Paid: full, dashed, primary (same look as the widgets). Capped: full and red.
+ * A null quota (session unknown) draws the empty track only.
+ */
 @Composable
-private fun Ring(q: Quota, now: Instant, modifier: Modifier, paid: PaidMode = PaidMode.Off) {
+private fun Ring(q: Quota?, now: Instant, modifier: Modifier, paid: PaidMode = PaidMode.Off) {
     val arc = when (paid) {
         PaidMode.Paid -> MaterialTheme.colorScheme.primary
         PaidMode.Capped -> UsageColors.red(isSystemInDarkTheme())
-        PaidMode.Off -> levelColor(q.percent)
+        PaidMode.Off -> levelColor(q?.percent ?: 0)
     }
-    val fraction = if (paid != PaidMode.Off) 1f else q.fraction
+    val fraction = if (paid != PaidMode.Off) 1f else q?.fraction ?: 0f
     val track = MaterialTheme.colorScheme.secondaryContainer
     val tickColor = MaterialTheme.colorScheme.onSurface
     // The card's colour, so the halo separates the tick from the arc and the track.
     val halo = MaterialTheme.colorScheme.surfaceContainerLow
-    val elapsed = q.elapsedFraction(now)
+    val elapsed = q?.elapsedFraction(now)
     Canvas(modifier = modifier) {
         val stroke = size.minDimension * 0.09f
         val inset = RingTick.inset(stroke)

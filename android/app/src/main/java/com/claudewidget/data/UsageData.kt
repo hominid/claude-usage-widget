@@ -130,14 +130,22 @@ data class PaidUsage(
 }
 
 data class UsageSnapshot(
-    /** The 5-hour limit; null when the plan has none (Ultra). */
+    /**
+     * The 5-hour limit. Null on a plan without one (Ultra, see [noSessionLimit]) or when
+     * the response doesn't say (then the session shows as unknown, "—").
+     */
     val session: Quota?,
     /** seven_day (all models) first, then the scoped rows: per-model, per-surface, other kinds. */
     val weekly: List<Quota>,
     val extra: ExtraUsage?,
     /** seven_day_breakdown.rows; empty when the field is missing or null. */
     val products: List<ProductUsage> = emptyList(),
-    val spend: Spend? = null
+    val spend: Spend? = null,
+    /**
+     * The plan has no 5-hour limit (Ultra): the `limits` list is present and has no
+     * kind == "session" entry. A missing (or empty) list never means Ultra.
+     */
+    val noSessionLimit: Boolean = false
 ) {
     val week: Quota? get() = weekly.firstOrNull { it.key == "seven_day" }
 
@@ -145,10 +153,13 @@ data class UsageSnapshot(
     val scoped: List<Quota> get() = weekly.filter { it.scoped }
 
     /** No 5-hour limit but an all-models week: the rings show the week instead (Ultra). */
-    val weekIsPrimary: Boolean get() = session == null && week != null
+    val weekIsPrimary: Boolean get() = noSessionLimit && session == null && week != null
 
-    /** What the 1×1, 2×2 and tile ring shows: the session, or the week when there's no session limit. */
-    val primary: Quota? get() = session ?: week
+    /**
+     * What the 1×1, 2×2 and tile ring shows: the session, or the week when there's no
+     * session limit. Null when the session is unknown: the ring then shows "—".
+     */
+    val primary: Quota? get() = if (weekIsPrimary) week else session
 
     /**
      * Highest scoped % when it's at 90 or more, for the 1×1 badge; null otherwise.
@@ -267,6 +278,10 @@ object UsageParser {
             .mapNotNull { key -> quota(root, key, SEVEN_DAYS)?.copy(scoped = true) }
 
         val fromLimits = limitRows(root)
+        // Ultra only when the list is really there (at least one usable entry) and none of
+        // its entries is the session. Without the list, a null five_hour is just unknown.
+        val noSessionLimit = fromLimits.isNotEmpty() &&
+            (root["limits"] as JsonArray).none { (it as? JsonObject)?.let { o -> string(o["kind"]) } == "session" }
         val session: Quota?
         val weekly: List<Quota>
         if (fromLimits.isEmpty()) {
@@ -320,7 +335,8 @@ object UsageParser {
 
         return UsageSnapshot(
             session = session, weekly = weekly, extra = extra,
-            products = products, spend = spend
+            products = products, spend = spend,
+            noSessionLimit = noSessionLimit
         )
     }
 

@@ -1,6 +1,7 @@
 package com.claudewidget.data
 
 import com.claudewidget.ui.UsageColors
+import com.claudewidget.ui.formatRingPercent
 import com.claudewidget.ui.formatRingTimeLine
 import com.claudewidget.ui.formatTileSubtitle
 import org.junit.Assert.assertEquals
@@ -134,6 +135,68 @@ class LimitsListTest {
         assertEquals("Week 6d 8h", formatRingTimeLine(p, now, week = true))
         assertEquals("Week 24% · 6d 8h", formatTileSubtitle(true, p, now, s.paid, Locale.US, weekly = true))
         assertEquals(PaidMode.Off, s.paid.mode)
+    }
+
+    // ─── Ultra rule: only a present limits list without a session entry ──
+
+    private val ultraJson by lazy { resource("usage-sample-ultra-synthetic.json") }
+    private val ultraLimits = Regex("\"limits\":\\[.*?\\],\"spend\"")
+
+    @Test
+    fun `limits present without a session entry is Ultra`() {
+        val s = UsageParser.parse(ultraJson)
+        assertTrue(ultraJson.contains("\"five_hour\":null"))
+        assertTrue(s.noSessionLimit)
+        assertTrue(s.weekIsPrimary)
+        assertSame(s.week, s.primary)
+    }
+
+    @Test
+    fun `limits absent and five_hour null is an unknown session, not Ultra`() {
+        val nulled = ultraJson.replace(ultraLimits, "\"limits\":null,\"spend\"")
+            .also { assertTrue(it.contains("\"limits\":null")) }
+        val removed = ultraJson.replace(ultraLimits, "\"spend\"")
+            .also { assertFalse(it.contains("\"limits\"")) }
+        // An empty list says nothing either (it already fell back to the top-level fields).
+        val empty = ultraJson.replace(ultraLimits, "\"limits\":[],\"spend\"")
+        for (json in listOf(nulled, removed, empty)) {
+            val s = UsageParser.parse(json)
+            assertNull(s.session)
+            assertFalse(s.noSessionLimit)
+            assertFalse(s.weekIsPrimary)
+            // Normal layout: no week in the ring, the session shows as unknown.
+            assertNull(s.primary)
+            assertEquals(24, s.week!!.percent)
+            assertEquals("—", formatRingPercent(s.primary, s.paid))
+            assertEquals("Session", formatRingTimeLine(s.primary, now))
+            assertEquals("Session —", formatTileSubtitle(true, s.primary, now, s.paid, Locale.US, hasData = true))
+            // Still asks to sign in without data.
+            assertEquals("Tap to sign in", formatTileSubtitle(true, null, now, s.paid, Locale.US))
+        }
+    }
+
+    @Test
+    fun `limits present with a session entry is the normal layout`() {
+        assertFalse(dec2.noSessionLimit)
+        assertFalse(dec2.weekIsPrimary)
+        assertSame(dec2.session, dec2.primary)
+        assertEquals("90%", formatRingPercent(dec2.primary, dec2.paid))
+        // A session entry whose percent didn't parse still rules out Ultra.
+        val s = UsageParser.parse(
+            """{"five_hour":null,"seven_day":{"utilization":20.0,"resets_at":"2026-12-09T05:00:00+00:00"},
+                "limits":[{"kind":"session","group":"session","percent":null,"scope":null},
+                          {"kind":"weekly_all","group":"weekly","percent":20,"resets_at":"2026-12-09T05:00:00+00:00","scope":null}]}"""
+        )
+        assertNull(s.session)
+        assertFalse(s.noSessionLimit)
+        assertNull(s.primary)
+        // A top-level five_hour with a list that omits the session: the session is shown.
+        val t = UsageParser.parse(
+            ultraJson.replace("\"five_hour\":null", "\"five_hour\":{\"utilization\":30.0,\"resets_at\":\"2026-12-02T22:30:00+00:00\"}")
+        )
+        assertEquals(30, t.session!!.percent)
+        assertFalse(t.weekIsPrimary)
+        assertSame(t.session, t.primary)
     }
 
     @Test
