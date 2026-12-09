@@ -3,6 +3,7 @@ package com.claudewidget.data
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -11,6 +12,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.claudewidget.auth.CredentialStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -22,6 +24,8 @@ import java.io.IOException
 val Context.usageDataStore: DataStore<Preferences> by preferencesDataStore(name = "usage_data")
 
 object UsageRepository {
+
+    private const val TAG = "UsageRepository"
 
     private val KEY_RESPONSE_JSON = stringPreferencesKey("response_json")
     private val KEY_FETCHED_AT = longPreferencesKey("fetched_at")
@@ -88,11 +92,16 @@ object UsageRepository {
 
     // MARK: - Network
 
-    suspend fun fetchAndStore(context: Context): Result<UsageData> = withContext(Dispatchers.IO) {
+    /**
+     * Fetches usage, stores the raw body and returns the parsed data, or a typed
+     * [RefreshFailure]. 401/403 still clear the credentials and post the
+     * "session expired" notification.
+     */
+    suspend fun fetchAndStore(context: Context): RefreshResult = withContext(Dispatchers.IO) {
         val cookie = CredentialStore.loadSessionCookie(context)
-            ?: return@withContext Result.failure(IllegalStateException("No session cookie"))
+            ?: return@withContext RefreshResult.Failure(RefreshFailure.NotSignedIn)
         val orgId = CredentialStore.loadOrgId(context)
-            ?: return@withContext Result.failure(IllegalStateException("No org ID"))
+            ?: return@withContext RefreshResult.Failure(RefreshFailure.NotSignedIn)
 
         val url = "https://claude.ai/api/organizations/$orgId/usage"
         val request = Request.Builder()
@@ -100,28 +109,40 @@ object UsageRepository {
             .addHeader("Cookie", cookie)
             .build()
 
-        return@withContext try {
-            val response = httpClient.newCall(request).execute()
-            response.use { r ->
-                when (r.code) {
-                    401, 403 -> {
-                        CredentialStore.clear(context)
-                        postAuthExpiredNotification(context)
-                        Result.failure(IOException("Auth expired: ${r.code}"))
-                    }
-                    in 200..299 -> {
-                        val body = r.body?.string()
-                            ?: return@use Result.failure(IOException("Empty response body"))
-                        val data = UsageData(snapshot = UsageParser.parse(body))
-                        saveRaw(context, body, data.fetchedAt)
-                        Result.success(data)
-                    }
-                    else -> Result.failure(IOException("HTTP ${r.code}"))
-                }
+        // Network phase: status code and, for 2xx, the body.
+        val (code, body) = try {
+            httpClient.newCall(request).execute().use { r ->
+                r.code to (if (r.isSuccessful) r.body?.string() else null)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Result.failure(e)
+            Log.w(TAG, "Usage request failed", e)
+            return@withContext RefreshResult.Failure(RefreshFailure.fromNetwork(e))
         }
+
+        RefreshFailure.fromHttp(code)?.let { failure ->
+            if (failure is RefreshFailure.AuthExpired) {
+                CredentialStore.clear(context)
+                postAuthExpiredNotification(context)
+            }
+            return@withContext RefreshResult.Failure(failure)
+        }
+
+        // Parse phase: anything that isn't a usage JSON object.
+        val data = try {
+            UsageData(snapshot = UsageParser.parse(body ?: ""))
+        } catch (e: Exception) {
+            Log.w(TAG, "Usage response didn't parse", e)
+            return@withContext RefreshResult.Failure(RefreshFailure.UnexpectedData)
+        }
+        try {
+            saveRaw(context, body!!, data.fetchedAt)
+        } catch (e: IOException) {
+            // The fetch itself worked; the widgets just keep the previous cache.
+            Log.w(TAG, "Couldn't cache the usage response", e)
+        }
+        RefreshResult.Success(data)
     }
 
     private fun postAuthExpiredNotification(context: Context) {

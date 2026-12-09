@@ -9,6 +9,7 @@ import com.claudewidget.data.PaidMode
 import com.claudewidget.data.PaidUsage
 import com.claudewidget.data.ProductUsage
 import com.claudewidget.data.Quota
+import com.claudewidget.data.RefreshFailure
 import com.claudewidget.data.Spend
 import java.math.BigDecimal
 import java.text.NumberFormat
@@ -78,6 +79,43 @@ fun formatUpdatedAgo(fetchedAt: Long, now: Long = System.currentTimeMillis()): S
         else -> "Updated ${mins / 60}h ago"
     }
 }
+
+/** "10:27 AM", always with minutes; 24 h "10:27". */
+fun formatClock(
+    at: Instant,
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+    is24Hour: Boolean = false
+): String = at.atZone(zone).format(DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm a", locale))
+
+/** The reason part of the refresh banner. */
+fun refreshFailureText(reason: RefreshFailure): String = when (reason) {
+    RefreshFailure.NoConnection -> "no connection"
+    RefreshFailure.RateLimited -> "claude.ai is rate-limiting"
+    is RefreshFailure.ServerError -> "claude.ai error ${reason.code}"
+    RefreshFailure.SecurityCheck -> "security check failed"
+    RefreshFailure.UnexpectedData -> "unexpected data"
+    // These sign the app out, so the banner normally never shows them.
+    RefreshFailure.NotSignedIn -> "not signed in"
+    is RefreshFailure.AuthExpired -> "session expired"
+}
+
+/** App banner under the title: "Couldn't refresh at 10:27 AM · no connection". */
+fun formatRefreshBanner(
+    failedAt: Instant,
+    reason: RefreshFailure,
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+    is24Hour: Boolean = false
+): String = "Couldn't refresh at ${formatClock(failedAt, zone, locale, is24Hour)} · ${refreshFailureText(reason)}"
+
+/** App header while the refresh banner is up: "Data from 10:21 AM", the time the shown data was fetched. */
+fun formatDataFrom(
+    fetchedAt: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+    is24Hour: Boolean = false
+): String = "Data from ${formatClock(Instant.ofEpochMilli(fetchedAt), zone, locale, is24Hour)}"
 
 /** "Resets Tue 11 PM", "Resets Tue 11:30 PM", or 24 h "Resets Tue 23:30". */
 fun formatResetDay(context: Context, reset: Instant?): String {

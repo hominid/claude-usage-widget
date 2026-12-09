@@ -79,6 +79,8 @@ import com.claudewidget.data.PaidMode
 import com.claudewidget.data.PaidUsage
 import com.claudewidget.data.ProductUsage
 import com.claudewidget.data.Quota
+import com.claudewidget.data.RefreshFailure
+import com.claudewidget.data.RefreshResult
 import com.claudewidget.data.UsageData
 import com.claudewidget.data.UsageRepository
 import com.claudewidget.data.UsageSnapshot
@@ -96,8 +98,12 @@ internal class UiState {
     var isLoggedIn by mutableStateOf(false)
     var usage by mutableStateOf<UsageData?>(null)
     var refreshing by mutableStateOf(false)
-    var error by mutableStateOf<String?>(null)
+    /** The last refresh failed (app refreshes only); cleared by the next success. */
+    var failure by mutableStateOf<FailedRefresh?>(null)
 }
+
+/** A failed refresh: when it happened and why. */
+internal data class FailedRefresh(val at: Instant, val reason: RefreshFailure)
 
 class MainActivity : ComponentActivity() {
 
@@ -153,7 +159,7 @@ class MainActivity : ComponentActivity() {
                             forceWidgetUpdate(context)
                             ui.isLoggedIn = false
                             ui.usage = null
-                            ui.error = null
+                            ui.failure = null
                         }
                     },
                     onCopyRaw = { scope.launch { copyRawData() } }
@@ -195,26 +201,27 @@ class MainActivity : ComponentActivity() {
     }
 
     private suspend fun fetchOnce() {
-        val result = UsageRepository.fetchAndStore(this)
-        result.onSuccess {
-            ui.usage = it
-            ui.error = null
-            forceWidgetUpdate(this)
-            val staleCheck = OneTimeWorkRequestBuilder<StaleCheckWorker>()
-                .setInitialDelay(STALE_THRESHOLD_MS, TimeUnit.MILLISECONDS)
-                .build()
-            WorkManager.getInstance(this).enqueueUniqueWork(
-                "stale_check", ExistingWorkPolicy.REPLACE, staleCheck
-            )
-        }
-        result.onFailure {
-            Log.w(TAG, "Refresh failed", it)
-            if (CredentialStore.loadSessionCookie(this) == null) {
-                ui.isLoggedIn = false
-                ui.usage = null
-                ui.error = null
-            } else {
-                ui.error = "Couldn't refresh. Showing the last data."
+        when (val result = UsageRepository.fetchAndStore(this)) {
+            is RefreshResult.Success -> {
+                ui.usage = result.data
+                ui.failure = null
+                forceWidgetUpdate(this)
+                val staleCheck = OneTimeWorkRequestBuilder<StaleCheckWorker>()
+                    .setInitialDelay(STALE_THRESHOLD_MS, TimeUnit.MILLISECONDS)
+                    .build()
+                WorkManager.getInstance(this).enqueueUniqueWork(
+                    "stale_check", ExistingWorkPolicy.REPLACE, staleCheck
+                )
+            }
+            is RefreshResult.Failure -> {
+                Log.w(TAG, "Refresh failed: ${result.reason}")
+                if (CredentialStore.loadSessionCookie(this) == null) {
+                    ui.isLoggedIn = false
+                    ui.usage = null
+                    ui.failure = null
+                } else {
+                    ui.failure = FailedRefresh(Instant.now(), result.reason)
+                }
             }
         }
     }
@@ -294,7 +301,10 @@ private fun DashboardScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val data = ui.usage
-            // Title row: "Updated …" (or refresh/error status) right-aligned, small.
+            val is24 = android.text.format.DateFormat.is24HourFormat(context)
+            val failure = ui.failure?.takeIf { ui.isLoggedIn }
+            // Title row: "Updated …", "Refreshing…", or "Data from 10:21 AM" while the
+            // refresh banner is up, right-aligned, small.
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -303,7 +313,7 @@ private fun DashboardScreen(
                 val status = when {
                     !ui.isLoggedIn -> null
                     ui.refreshing -> "Refreshing…"
-                    ui.error != null -> ui.error!!
+                    failure != null -> data?.let { formatDataFrom(it.fetchedAt, is24Hour = is24) }
                     data != null -> formatUpdatedAgo(data.fetchedAt)
                     else -> null
                 }
@@ -317,6 +327,10 @@ private fun DashboardScreen(
                 }
             }
 
+            if (failure != null) {
+                RefreshBanner(formatRefreshBanner(failure.at, failure.reason, is24Hour = is24))
+            }
+
             if (!ui.isLoggedIn) {
                 AppCard {
                     Text("Sign in to see your usage", style = MaterialTheme.typography.titleSmall)
@@ -328,7 +342,6 @@ private fun DashboardScreen(
                 }
             } else if (data != null) {
                 val paid = data.snapshot.paid
-                val is24 = android.text.format.DateFormat.is24HourFormat(context)
                 val headline = when (paid.mode) {
                     PaidMode.Paid -> "Using paid credits" +
                         (paid.planResetsAt?.let { " until " + formatResetClock(it, is24Hour = is24) } ?: "")
@@ -392,6 +405,23 @@ private fun DashboardScreen(
                     }
             )
         }
+    }
+}
+
+/** Full-width banner under the title: "Couldn't refresh at 10:27 AM · no connection". */
+@Composable
+private fun RefreshBanner(text: String) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+        )
     }
 }
 
