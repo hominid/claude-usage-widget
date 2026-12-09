@@ -91,8 +91,6 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.util.Date
 import java.util.concurrent.TimeUnit
-import kotlin.math.cos
-import kotlin.math.sin
 
 internal class UiState {
     var isLoggedIn by mutableStateOf(false)
@@ -468,7 +466,7 @@ private fun WeekCard(s: UsageSnapshot) {
             Text(it, style = MaterialTheme.typography.bodyMedium)
         }
         Spacer(Modifier.height(6.dp))
-        Text("Tick = how much of the week has passed.", style = MaterialTheme.typography.bodySmall)
+        Text("Ticks = how much of the session or week has passed.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -538,13 +536,13 @@ private fun Ring(q: Quota, now: Instant, modifier: Modifier, paid: PaidMode = Pa
     }
     val fraction = if (paid != PaidMode.Off) 1f else q.fraction
     val track = MaterialTheme.colorScheme.secondaryContainer
-    val dot = MaterialTheme.colorScheme.onSurface
-    val outline = MaterialTheme.colorScheme.surfaceContainerLow
+    val tickColor = MaterialTheme.colorScheme.onSurface
+    // The card's colour, so the halo separates the tick from the arc and the track.
+    val halo = MaterialTheme.colorScheme.surfaceContainerLow
     val elapsed = q.elapsedFraction(now)
     Canvas(modifier = modifier) {
         val stroke = size.minDimension * 0.09f
-        val dotR = stroke * 0.62f
-        val inset = maxOf(stroke / 2f, dotR + stroke * 0.2f) + 1f
+        val inset = RingTick.inset(stroke)
         val d = size.minDimension - 2 * inset
         val topLeft = Offset(inset, inset)
         val arcSize = Size(d, d)
@@ -557,11 +555,11 @@ private fun Ring(q: Quota, now: Instant, modifier: Modifier, paid: PaidMode = Pa
             drawArc(arc, -90f, 360f * fraction, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
         }
         if (elapsed != null) {
-            val r = d / 2f
-            val a = Math.toRadians(-90.0 + 360.0 * elapsed)
-            val c = Offset(size.width / 2f + r * cos(a).toFloat(), size.height / 2f + r * sin(a).toFloat())
-            drawCircle(outline, dotR + stroke * 0.22f, c)
-            drawCircle(dot, dotR, c)
+            // About 2 dp wide on the 96 dp ring, like the bar tick.
+            val t = RingTick.geometry(size.width / 2f, size.height / 2f, d / 2f, stroke, elapsed, widthRatio = 0.25f)
+            for ((seg, col) in listOf(t.halo to halo, t.tick to tickColor)) {
+                drawLine(col, Offset(seg.x0, seg.y0), Offset(seg.x1, seg.y1), strokeWidth = seg.width, cap = StrokeCap.Butt)
+            }
         }
     }
 }

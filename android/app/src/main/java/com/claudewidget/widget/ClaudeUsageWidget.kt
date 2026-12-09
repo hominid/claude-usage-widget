@@ -220,8 +220,8 @@ private fun RingSmall(p: Palette, open: Action, data: UsageData, w: Float, h: Fl
         elapsed = session?.elapsedFraction(now),
         trackColor = p.track.argb(context),
         arcColor = p.ring(pct, paid.mode).argb(context),
-        dotColor = p.onSurface.argb(context),
-        dotOutlineColor = p.bg.argb(context),
+        tickColor = p.onSurface.argb(context),
+        haloColor = p.bg.argb(context),
         fillColor = p.bg.argb(context),
         badgeColor = badge?.argb(context),
         strokeRatio = 0.085f,
@@ -276,11 +276,12 @@ private fun Medium(p: Palette, open: Action, data: UsageData, w: Float, h: Float
         elapsed = session?.elapsedFraction(now),
         trackColor = p.track.argb(context),
         arcColor = p.ring(pct, paid.mode).argb(context),
-        dotColor = p.onSurface.argb(context),
-        dotOutlineColor = p.bg.argb(context),
-        // 2x2 only: dot diameter ~60% of the stroke (radius 0.3), with a proportional halo.
-        dotRadiusRatio = 0.30f,
-        dotHaloRatio = 0.11f,
+        tickColor = p.onSurface.argb(context),
+        haloColor = p.bg.argb(context),
+        // 2x2 only: the ring is drawn larger, so a thinner tick (about 2.5 dp at 140 dp)
+        // and a proportional halo keep it as fine as the other rings' ticks.
+        tickWidthRatio = 0.18f,
+        tickHaloRatio = 0.07f,
         dashes = if (paid.mode == PaidMode.Paid) PAID_RING_DASHES else 0
     )
     val line = formatPaidRingLine(paid) ?: formatRingTimeLine(session, now, week = weekRing)
@@ -357,8 +358,8 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
         elapsed = session?.elapsedFraction(now),
         trackColor = p.track.argb(context),
         arcColor = p.ring(pct, sessionPaid).argb(context),
-        dotColor = p.onSurface.argb(context),
-        dotOutlineColor = p.bg.argb(context),
+        tickColor = p.onSurface.argb(context),
+        haloColor = p.bg.argb(context),
         dashes = if (sessionPaid == PaidMode.Paid) PAID_RING_DASHES else 0
     )
 

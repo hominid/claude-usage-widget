@@ -130,8 +130,8 @@ class UsageTileService : TileService() {
                 elapsed = null,
                 trackColor = 0x55FFFFFF,
                 arcColor = 0xFFFFFFFF.toInt(),
-                dotColor = 0,
-                dotOutlineColor = 0,
+                tickColor = 0,
+                haloColor = 0,
                 strokeRatio = 0.16f,
                 // Fewer, larger dashes than the widgets: the icon is small and monochrome.
                 dashes = if (paid.mode == PaidMode.Paid) 12 else 0

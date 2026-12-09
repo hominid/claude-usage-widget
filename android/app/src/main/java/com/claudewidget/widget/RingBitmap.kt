@@ -5,8 +5,7 @@ import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
-import kotlin.math.cos
-import kotlin.math.sin
+import com.claudewidget.ui.RingTick
 
 /**
  * Glance can't draw arcs, so each ring is rendered to a small Bitmap.
@@ -18,15 +17,17 @@ internal fun drawRing(
     elapsed: Float?,
     trackColor: Int,
     arcColor: Int,
-    dotColor: Int,
-    dotOutlineColor: Int,
+    tickColor: Int,
+    // Background colour: the halo under the elapsed tick and the ring around the badge.
+    haloColor: Int,
     fillColor: Int? = null,
     badgeColor: Int? = null,
     strokeRatio: Float = 0.095f,
-    // Elapsed dot radius and halo, as fractions of the stroke. Defaults keep the
-    // 1x1 and 4x2 rings unchanged; the 2x2 passes a smaller dot.
-    dotRadiusRatio: Float = 0.62f,
-    dotHaloRatio: Float = 0.22f,
+    // Elapsed tick width, overshoot past each track edge, and halo, as fractions of the
+    // stroke. Defaults are for the 1x1 and 4x2; the 2x2 passes a thinner tick.
+    tickWidthRatio: Float = RingTick.WIDTH,
+    tickOvershootRatio: Float = RingTick.OVERSHOOT,
+    tickHaloRatio: Float = RingTick.HALO,
     // Paid mode: split the arc into this many dashes so a full ring that is being
     // paid for reads differently from a solid ring at 100%. 0 draws a solid arc.
     dashes: Int = 0
@@ -37,15 +38,13 @@ internal fun drawRing(
     val cx = size / 2f
     val cy = size / 2f
     val stroke = size * strokeRatio
-    val dotR = stroke * dotRadiusRatio
-    // Inset keeps using the default dot size so a smaller dot never changes the ring size.
-    val insetDotR = stroke * 0.62f
 
     fillColor?.let {
         c.drawCircle(cx, cy, size / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = it })
     }
 
-    val inset = if (fillColor != null) stroke * 1.25f else maxOf(stroke / 2f, insetDotR + stroke * 0.2f) + 1f
+    // Same inset as before the tick, so ring sizes are unchanged; the tick and its halo fit inside it.
+    val inset = if (fillColor != null) stroke * 1.25f else RingTick.inset(stroke)
     val r = size / 2f - inset
     val rect = RectF(cx - r, cy - r, cx + r, cy + r)
 
@@ -72,18 +71,23 @@ internal fun drawRing(
     }
 
     if (elapsed != null) {
-        val angle = Math.toRadians((-90.0 + 360.0 * elapsed.coerceIn(0f, 1f)))
-        val dx = cx + r * cos(angle).toFloat()
-        val dy = cy + r * sin(angle).toFloat()
-        c.drawCircle(dx, dy, dotR + stroke * dotHaloRatio, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotOutlineColor })
-        c.drawCircle(dx, dy, dotR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotColor })
+        val t = RingTick.geometry(cx, cy, r, stroke, elapsed, tickWidthRatio, tickOvershootRatio, tickHaloRatio)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.BUTT
+        }
+        for ((seg, col) in listOf(t.halo to haloColor, t.tick to tickColor)) {
+            p.color = col
+            p.strokeWidth = seg.width
+            c.drawLine(seg.x0, seg.y0, seg.x1, seg.y1, p)
+        }
     }
 
     if (badgeColor != null) {
         val br = size * 0.085f
         val bx = size * 0.84f
         val by = size * 0.16f
-        c.drawCircle(bx, by, br + size * 0.02f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotOutlineColor })
+        c.drawCircle(bx, by, br + size * 0.02f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = haloColor })
         c.drawCircle(bx, by, br, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = badgeColor })
     }
     return bmp
