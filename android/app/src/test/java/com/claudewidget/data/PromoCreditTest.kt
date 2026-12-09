@@ -45,6 +45,8 @@ class PromoCreditTest {
         assertTrue(json.contains("\"percent_precise\":10.5}"))
         assertFalse(sample.noSessionLimit)
         assertEquals(PaidMode.Off, sample.paid.mode)
+        // spend.balance is null today: no "Credits left" line.
+        assertNull(sample.spend!!.balance)
         assertEquals(listOf("Claude Code", "Cowork"), sample.activeProducts.map { it.displayName })
     }
 

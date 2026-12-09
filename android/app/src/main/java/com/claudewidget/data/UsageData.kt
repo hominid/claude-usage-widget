@@ -94,7 +94,13 @@ data class ProductUsage(
 data class Money(val amountMinor: Long, val currency: String, val exponent: Int)
 
 /** The spend object (extra usage billing). */
-data class Spend(val enabled: Boolean, val used: Money?, val limit: Money?)
+data class Spend(
+    val enabled: Boolean,
+    val used: Money?,
+    val limit: Money?,
+    /** spend.balance: prepaid credits left, when sent in the same shape as used; else null. */
+    val balance: Money? = null
+)
 
 /**
  * A promotional dollar credit ("Covered for you"): a top-level codename object with
@@ -131,7 +137,9 @@ data class PaidUsage(
     val used: Money? = null,
     val limit: Money? = null,
     /** When plan usage is back: the latest reset among the windows at 100%. */
-    val planResetsAt: Instant? = null
+    val planResetsAt: Instant? = null,
+    /** Prepaid credits left (spend.balance), or null when the API doesn't send one. */
+    val balance: Money? = null
 ) {
     val active: Boolean get() = mode != PaidMode.Off
 
@@ -249,7 +257,8 @@ fun computePaidUsage(s: UsageSnapshot): PaidUsage {
         mode = mode,
         used = s.spend?.used,
         limit = s.spend?.limit,
-        planResetsAt = if (resets.size == exhausted.size) resets.maxOrNull() else null
+        planResetsAt = if (resets.size == exhausted.size) resets.maxOrNull() else null,
+        balance = s.spend?.balance
     )
 }
 
@@ -352,7 +361,7 @@ object UsageParser {
         val spend = (root["spend"] as? JsonObject)?.let { obj ->
             val used = money(obj["used"])
             val enabled = (obj["enabled"] as? JsonPrimitive)?.booleanOrNull ?: return@let null
-            Spend(enabled = enabled, used = used, limit = money(obj["limit"]))
+            Spend(enabled = enabled, used = used, limit = money(obj["limit"]), balance = strictMoney(obj["balance"]))
         }
 
         return UsageSnapshot(
@@ -506,6 +515,20 @@ object UsageParser {
         val minor = (o["amount_minor"] as? JsonPrimitive)?.longOrNull ?: return null
         val currency = (o["currency"] as? JsonPrimitive)?.contentOrNull ?: return null
         val exponent = (o["exponent"] as? JsonPrimitive)?.intOrNull ?: 2
+        return Money(minor, currency, exponent)
+    }
+
+    /**
+     * Only the exact used/limit shape: an object with an integer amount_minor, a currency
+     * string and an integer exponent, all present. Anything else (null, a bare number,
+     * a missing exponent, extra nesting) is skipped rather than guessed at.
+     */
+    private fun strictMoney(el: JsonElement?): Money? {
+        val o = el as? JsonObject ?: return null
+        val minor = (o["amount_minor"] as? JsonPrimitive)?.takeIf { it !is JsonNull && !it.isString }?.longOrNull ?: return null
+        val currency = string(o["currency"]) ?: return null
+        val exponent = (o["exponent"] as? JsonPrimitive)?.takeIf { it !is JsonNull && !it.isString }?.intOrNull
+            ?.takeIf { it in 0..6 } ?: return null
         return Money(minor, currency, exponent)
     }
 

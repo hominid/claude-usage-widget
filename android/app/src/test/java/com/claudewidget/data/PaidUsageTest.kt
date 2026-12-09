@@ -1,8 +1,11 @@
 package com.claudewidget.data
 
+import com.claudewidget.ui.formatCreditsLeft
 import com.claudewidget.ui.formatMoney
 import com.claudewidget.ui.formatMoneyShort
+import com.claudewidget.ui.formatPaidHeadline
 import com.claudewidget.ui.formatPaidRingLine
+import com.claudewidget.ui.formatRemaining
 import com.claudewidget.ui.formatResetClock
 import com.claudewidget.ui.formatSpendLine
 import com.claudewidget.ui.formatTileSubtitle
@@ -12,6 +15,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -123,6 +127,74 @@ class PaidUsageTest {
         assertEquals("16:30", formatResetClock(sample.paid.planResetsAt!!, capturedAt, chicago, Locale.US, is24Hour = true))
         // 2026-12-09T05:00Z is Tuesday Dec 8, 11 PM in Chicago.
         assertEquals("Tue 11 PM", formatResetClock(sample.week!!.resetsAt!!, capturedAt, chicago, Locale.US))
+    }
+
+    // ─── Credit balance (spend.balance) ─────────────────────────────
+
+    @Test
+    fun `balance in the used shape shows credits left`() {
+        assertNull(sample.spend!!.balance)
+        assertNull(formatCreditsLeft(sample.paid, Locale.US))
+        val s = UsageParser.parse(
+            paidJson.swapOnce("\"balance\":null", "\"balance\":{\"amount_minor\":1240,\"currency\":\"USD\",\"exponent\":2}")
+        )
+        assertEquals(Money(1240L, "USD", 2), s.spend!!.balance)
+        assertEquals(Money(1240L, "USD", 2), s.paid.balance)
+        assertEquals("Credits left $12.40", formatCreditsLeft(s.paid, Locale.US))
+        // Everything else is as before.
+        assertEquals(sample.paid.copy(balance = Money(1240L, "USD", 2)), s.paid)
+    }
+
+    @Test
+    fun `balance in any other shape is skipped`() {
+        for (odd in listOf(
+            "12.4",
+            "\"12.40\"",
+            "{\"amount_minor\":1240,\"currency\":\"USD\"}",
+            "{\"amount_minor\":1240,\"exponent\":2}",
+            "{\"amount_minor\":\"1240\",\"currency\":\"USD\",\"exponent\":2}",
+            "{\"amount_minor\":12.4,\"currency\":\"USD\",\"exponent\":2}",
+            "{\"money\":{\"amount_minor\":1240,\"currency\":\"USD\",\"exponent\":2}}",
+            "[1240]"
+        )) {
+            val s = UsageParser.parse(paidJson.swapOnce("\"balance\":null", "\"balance\":$odd"))
+            assertNull(odd, s.spend!!.balance)
+            assertNull(odd, formatCreditsLeft(s.paid, Locale.US))
+            // The rest of spend still parses.
+            assertEquals(PaidMode.Paid, s.paid.mode)
+        }
+    }
+
+    // ─── Paid headline: time left to the plan reset ────────────────
+
+    @Test
+    fun `remaining time under an hour in minutes, otherwise hours and minutes`() {
+        assertEquals("59 min remaining", formatRemaining(Duration.ofMinutes(59)))
+        assertEquals("59 min remaining", formatRemaining(Duration.ofSeconds(59 * 60 + 59)))
+        assertEquals("1h 0m remaining", formatRemaining(Duration.ofMinutes(60)))
+        assertEquals("1h 5m remaining", formatRemaining(Duration.ofMinutes(65)))
+        assertEquals("4h 30m remaining", formatRemaining(Duration.ofMinutes(270)))
+        assertEquals("0 min remaining", formatRemaining(Duration.ofMinutes(-3)))
+    }
+
+    @Test
+    fun `paid headline adds the time remaining`() {
+        // Captured 3:39 PM, plan resets 4:30 PM.
+        assertEquals(
+            "Using paid credits until 4:30 PM, 51 min remaining",
+            formatPaidHeadline(sample.paid, capturedAt, chicago, Locale.US)
+        )
+        // Recomputed from the refresh time: an hour earlier it's over an hour.
+        assertEquals(
+            "Using paid credits until 4:30 PM, 1h 51m remaining",
+            formatPaidHeadline(sample.paid, capturedAt.minus(Duration.ofHours(1)), chicago, Locale.US)
+        )
+        assertEquals(
+            "Using paid credits until 16:30, 51 min remaining",
+            formatPaidHeadline(sample.paid, capturedAt, chicago, Locale.US, is24Hour = true)
+        )
+        assertEquals("Using paid credits", formatPaidHeadline(sample.paid.copy(planResetsAt = null), capturedAt, chicago, Locale.US))
+        assertNull(formatPaidHeadline(PaidUsage.OFF, capturedAt, chicago, Locale.US))
     }
 
     @Test

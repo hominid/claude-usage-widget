@@ -99,6 +99,8 @@ internal class UiState {
     var isLoggedIn by mutableStateOf(false)
     var usage by mutableStateOf<UsageData?>(null)
     var refreshing by mutableStateOf(false)
+    /** "Now" for time-left text, taken on every refresh attempt so it recomputes each time. */
+    var clock by mutableStateOf(Instant.now())
     /** The last refresh failed (app refreshes only); cleared by the next success. */
     var failure by mutableStateOf<FailedRefresh?>(null)
 }
@@ -178,6 +180,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private suspend fun refresh() {
+        ui.clock = Instant.now()
         ui.isLoggedIn = CredentialStore.loadSessionCookie(this) != null
         if (ui.usage == null) ui.usage = UsageRepository.getCached(this)
         if (!ui.isLoggedIn || ui.refreshing) return
@@ -185,6 +188,7 @@ class MainActivity : ComponentActivity() {
         try {
             fetchOnce()
         } finally {
+            ui.clock = Instant.now()
             ui.refreshing = false
         }
     }
@@ -344,8 +348,8 @@ private fun DashboardScreen(
             } else if (data != null) {
                 val paid = data.snapshot.paid
                 val headline = when (paid.mode) {
-                    PaidMode.Paid -> "Using paid credits" +
-                        (paid.planResetsAt?.let { " until " + formatResetClock(it, is24Hour = is24) } ?: "")
+                    // "…until 4:30 PM, 51 min remaining", recomputed on each refresh.
+                    PaidMode.Paid -> formatPaidHeadline(paid, ui.clock, is24Hour = is24)
                     PaidMode.Capped -> "Spend cap hit" +
                         (paid.planResetsAt?.let { ". Plan resets " + formatResetClock(it, is24Hour = is24) } ?: "")
                     // Only when the projection reaches 100% before the weekly reset.
@@ -521,6 +525,11 @@ private fun PaidCard(paid: PaidUsage) {
         formatSpendLine(paid)?.let {
             Spacer(Modifier.height(6.dp))
             Text("$it this month", style = MaterialTheme.typography.bodyMedium)
+        }
+        // Only when spend.balance is sent in the used/limit shape.
+        formatCreditsLeft(paid)?.let {
+            Spacer(Modifier.height(2.dp))
+            Text(it, style = MaterialTheme.typography.bodyMedium)
         }
         val level = paidLevelPercent(paid)
         val pct = paid.percent

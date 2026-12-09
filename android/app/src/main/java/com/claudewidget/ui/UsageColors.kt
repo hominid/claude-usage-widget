@@ -240,6 +240,33 @@ fun formatPaidRingLine(paid: PaidUsage, locale: Locale = Locale.getDefault()): S
     PaidMode.Off -> null
 }
 
+/** Paid-usage card: "Credits left $12.40", or null when spend.balance isn't sent. */
+fun formatCreditsLeft(paid: PaidUsage, locale: Locale = Locale.getDefault()): String? =
+    paid.balance?.let { "Credits left ${formatMoney(it, locale)}" }
+
+/** Time to the plan reset: "51 min remaining" under an hour, else "1h 5m remaining". */
+fun formatRemaining(d: Duration): String {
+    val mins = d.toMinutes().coerceAtLeast(0)
+    return if (mins < 60) "$mins min remaining" else "${mins / 60}h ${mins % 60}m remaining"
+}
+
+/**
+ * App headline in paid mode: "Using paid credits until 4:30 PM, 51 min remaining";
+ * "Using paid credits" when the plan reset is unknown. Null outside paid mode.
+ */
+fun formatPaidHeadline(
+    paid: PaidUsage,
+    now: Instant = Instant.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+    is24Hour: Boolean = false
+): String? {
+    if (paid.mode != PaidMode.Paid) return null
+    val at = paid.planResetsAt ?: return "Using paid credits"
+    return "Using paid credits until ${formatResetClock(at, now, zone, locale, is24Hour)}, " +
+        formatRemaining(Duration.between(now, at))
+}
+
 /** Spend percent for the 75/90 colors, or null without a comparable limit. */
 fun paidLevelPercent(paid: PaidUsage): Int? = paid.percent?.toInt()?.coerceIn(0, 100)
 
