@@ -212,21 +212,32 @@ fun formatProductLine(products: List<ProductUsage>): String? {
 }
 
 /**
+ * Time line under the % on the 1×1 and 2×2 rings: "2h 30m" for the session, or
+ * "Week 6d 8h" when the ring shows the week because the plan has no session limit.
+ */
+fun formatRingTimeLine(q: Quota?, now: Instant = Instant.now(), week: Boolean = false): String {
+    val left = formatDuration(q?.timeLeft(now))
+    return if (week) "Week $left" else left
+}
+
+/**
  * Quick Settings tile subtitle: "15% · 4h 2m", the same % and [formatDuration]
  * the widgets show. "Tap to sign in" when signed out or there's no session data.
  * Paid mode: "100% · $1.80 paid" (a window is at 100% by definition); capped: "Cap hit".
+ * [weekly]: the ring shows the week (no session limit), so "Week 24% · 6d 8h".
  */
 fun formatTileSubtitle(
     signedIn: Boolean,
     session: Quota?,
     now: Instant = Instant.now(),
     paid: PaidUsage = PaidUsage.OFF,
-    locale: Locale = Locale.getDefault()
+    locale: Locale = Locale.getDefault(),
+    weekly: Boolean = false
 ): String {
     if (!signedIn || session == null) return "Tap to sign in"
     return when (paid.mode) {
         PaidMode.Capped -> "Cap hit"
         PaidMode.Paid -> paid.used?.let { "100% · ${formatMoney(it, locale)} paid" } ?: "100% · paid"
-        PaidMode.Off -> "${session.percent}% · ${formatDuration(session.timeLeft(now))}"
+        PaidMode.Off -> (if (weekly) "Week " else "") + "${session.percent}% · ${formatDuration(session.timeLeft(now))}"
     }
 }
