@@ -105,10 +105,12 @@ class UsageTileService : TileService() {
         val tile = qsTile ?: return
         val signedIn = CredentialStore.loadSessionCookie(applicationContext) != null
         val snapshot = if (signedIn) UsageRepository.getCached(applicationContext)?.snapshot else null
-        val session = snapshot?.session
+        // The session, or the week on a plan with no session limit (Ultra).
+        val session = snapshot?.primary
+        val weekly = snapshot?.weekIsPrimary == true
         val paid = snapshot?.paid ?: PaidUsage.OFF
         val now = Instant.now()
-        val subtitle = formatTileSubtitle(signedIn, session, now, paid)
+        val subtitle = formatTileSubtitle(signedIn, session, now, paid, weekly = weekly)
         val pct = session?.percent
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

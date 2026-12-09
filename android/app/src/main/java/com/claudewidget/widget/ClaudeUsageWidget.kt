@@ -49,6 +49,7 @@ import com.claudewidget.data.PaidUsage
 import com.claudewidget.data.Quota
 import com.claudewidget.data.UsageData
 import com.claudewidget.data.UsageRepository
+import com.claudewidget.data.plannerRows
 import com.claudewidget.settings.SettingsStore
 import com.claudewidget.ui.MainActivity
 import com.claudewidget.ui.UsageColors
@@ -59,6 +60,7 @@ import com.claudewidget.ui.formatLimitDay
 import com.claudewidget.ui.formatMoneyShort
 import com.claudewidget.ui.formatPaidRingLine
 import com.claudewidget.ui.formatResetClock
+import com.claudewidget.ui.formatRingTimeLine
 import com.claudewidget.ui.formatSpendLine
 import com.claudewidget.ui.paidLevelPercent
 import com.claudewidget.ui.formatProductLine
@@ -194,13 +196,24 @@ private fun Message(p: Palette, open: Action, msg: String, compact: Boolean) {
 private fun RingSmall(p: Palette, open: Action, data: UsageData, w: Float, h: Float) {
     val context = LocalContext.current
     val now = Instant.now()
-    val session = data.snapshot.session
+    // The session, or the week on a plan with no session limit (Ultra).
+    val session = data.snapshot.primary
+    val weekRing = data.snapshot.weekIsPrimary
     val pace = data.snapshot.pace(now)
     val paid = data.snapshot.paid
+    val scopedAlert = data.snapshot.scopedAlertPercent
     val d = (min(w, h) - 4f).coerceAtLeast(40f)
     val px = (d * context.resources.displayMetrics.density).toInt().coerceAtMost(MAX_RING_PX)
     val pct = ringPercent(session, paid)
 
+    // Badges are moot once a limit is reached and paid for. The weekly pace alert
+    // (red) wins; otherwise a per-model limit at 90%+ shows amber, red when used up.
+    val badge = when {
+        paid.active -> null
+        pace.alert -> p.red
+        scopedAlert != null -> if (scopedAlert >= 100) p.red else p.amber
+        else -> null
+    }
     val bmp = drawRing(
         sizePx = px,
         fraction = ringFraction(session, paid),
@@ -210,16 +223,19 @@ private fun RingSmall(p: Palette, open: Action, data: UsageData, w: Float, h: Fl
         dotColor = p.onSurface.argb(context),
         dotOutlineColor = p.bg.argb(context),
         fillColor = p.bg.argb(context),
-        // The weekly pace badge is moot once a limit is reached and paid for.
-        badgeColor = if (pace.alert && !paid.active) p.red.argb(context) else null,
+        badgeColor = badge?.argb(context),
         strokeRatio = 0.085f,
         dashes = if (paid.mode == PaidMode.Paid) PAID_RING_DASHES else 0
     )
     val line = formatPaidRingLine(paid)
         ?: if (pace.alert && pace.hoursToLimit != null) "Week ${formatHoursApprox(pace.hoursToLimit)}"
-        else formatDuration(session?.timeLeft(now))
+        else formatRingTimeLine(session, now, week = weekRing)
     val big = d >= 70f
-    val description = if (paid.mode == PaidMode.Paid) "Plan limit reached, paid usage $line" else "Session $pct%, $line"
+    val description = when {
+        paid.mode == PaidMode.Paid -> "Plan limit reached, paid usage $line"
+        weekRing -> "Week $pct%, ${formatDuration(session?.timeLeft(now))} left"
+        else -> "Session $pct%, $line"
+    } + (if (scopedAlert != null && !paid.active) ", a model limit is at $scopedAlert%" else "")
 
     Box(modifier = GlanceModifier.fillMaxSize().clickable(open), contentAlignment = Alignment.Center) {
         Image(
@@ -241,8 +257,11 @@ private fun RingSmall(p: Palette, open: Action, data: UsageData, w: Float, h: Fl
 private fun Medium(p: Palette, open: Action, data: UsageData, w: Float, h: Float) {
     val context = LocalContext.current
     val now = Instant.now()
-    val session = data.snapshot.session
-    val week = data.snapshot.week
+    // The session, or the week on a plan with no session limit (Ultra).
+    val session = data.snapshot.primary
+    val weekRing = data.snapshot.weekIsPrimary
+    // When the ring already shows the week, the bar under it would repeat it.
+    val week = data.snapshot.week?.takeIf { !weekRing }
     val pad = 12f
     val contentW = w - 2 * pad
     val weekBlock = if (week != null) 6f + 15f + 3f + 8f else 0f
@@ -264,7 +283,7 @@ private fun Medium(p: Palette, open: Action, data: UsageData, w: Float, h: Float
         dotHaloRatio = 0.11f,
         dashes = if (paid.mode == PaidMode.Paid) PAID_RING_DASHES else 0
     )
-    val line = formatPaidRingLine(paid) ?: formatDuration(session?.timeLeft(now))
+    val line = formatPaidRingLine(paid) ?: formatRingTimeLine(session, now, week = weekRing)
     // "of $75" only when the large ring leaves room for a third line inside it.
     val ofLimit = paid.limit?.takeIf { paid.mode == PaidMode.Paid && ringDp >= 90f }
         ?.let { "of ${formatMoneyShort(it)}" }
@@ -277,7 +296,11 @@ private fun Medium(p: Palette, open: Action, data: UsageData, w: Float, h: Float
         Box(modifier = GlanceModifier.fillMaxWidth().defaultWeight(), contentAlignment = Alignment.Center) {
             Image(
                 provider = ImageProvider(bmp),
-                contentDescription = if (paid.mode == PaidMode.Paid) "Plan limit reached, paid usage $line" else "Session $pct%",
+                contentDescription = when {
+                    paid.mode == PaidMode.Paid -> "Plan limit reached, paid usage $line"
+                    weekRing -> "Week $pct%"
+                    else -> "Session $pct%"
+                },
                 modifier = GlanceModifier.size(ringDp.dp),
                 contentScale = ContentScale.Fit
             )
@@ -317,6 +340,8 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
     val footerH = 16f
     val bodyH = h - 2 * padV - headerH - 6f - 4f - footerH
 
+    // No session limit (Ultra): no 5-hour ring, the weekly bars take the full width.
+    val showRing = !s.weekIsPrimary
     val ringColW = 100f
     val captionH = 32f // two 10sp lines: "5-hour" + "resets 4:30 PM"
     val ringDp = min(bodyH - captionH, 76f).coerceAtLeast(40f)
@@ -326,7 +351,7 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
     // itself is at 100%. A weekly limit shows in the Paid usage block alone.
     val sessionPaid = if (paid.active && (session?.utilization ?: 0.0) >= 100.0) paid.mode else PaidMode.Off
     val pct = session?.percent ?: 0
-    val bmp = drawRing(
+    val bmp = if (!showRing) null else drawRing(
         sizePx = px,
         fraction = session?.fraction ?: 0f,
         elapsed = session?.elapsedFraction(now),
@@ -351,8 +376,9 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
         ?.takeIf { !paid.active || bodyH - paidBlockH - barRowH >= 2f + 13f }
     val productLineH = if (productLine != null) 2f + 13f else 0f
     val maxBars = floor((bodyH - productLineH - paidBlockH) / barRowH).toInt().coerceAtLeast(1)
-    val bars = s.weekly.take(maxBars)
-    val barW = contentW - ringColW - 12f
+    // Short on space: All models plus the most constrained per-model rows.
+    val bars = plannerRows(s.weekly, maxBars)
+    val barW = if (showRing) contentW - ringColW - 12f else contentW
 
     val pace = s.pace(now)
     val paceText = pace.limitAt?.let { "At this pace: weekly limit ~${formatLimitDay(it)}" }
@@ -384,25 +410,27 @@ private fun Planner(p: Palette, open: Action, data: UsageData, w: Float, h: Floa
         }
         Spacer(GlanceModifier.height(6.dp))
         Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
-            Column(
-                modifier = GlanceModifier.width(ringColW.dp).fillMaxHeight(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(modifier = GlanceModifier.size(ringDp.dp), contentAlignment = Alignment.Center) {
-                    Image(
-                        provider = ImageProvider(bmp),
-                        contentDescription = "Session $pct%",
-                        modifier = GlanceModifier.size(ringDp.dp),
-                        contentScale = ContentScale.Fit
-                    )
-                    Text("$pct%", style = text(p, if (ringDp >= 64f) 16f else 13f, FontWeight.Medium, TextAlign.Center), maxLines = 1)
+            if (bmp != null) {
+                Column(
+                    modifier = GlanceModifier.width(ringColW.dp).fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = GlanceModifier.size(ringDp.dp), contentAlignment = Alignment.Center) {
+                        Image(
+                            provider = ImageProvider(bmp),
+                            contentDescription = "Session $pct%",
+                            modifier = GlanceModifier.size(ringDp.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                        Text("$pct%", style = text(p, if (ringDp >= 64f) 16f else 13f, FontWeight.Medium, TextAlign.Center), maxLines = 1)
+                    }
+                    Spacer(GlanceModifier.height(2.dp))
+                    Text("5-hour", style = text(p, 10f, align = TextAlign.Center), maxLines = 1)
+                    Text(resetText, style = text(p, 10f, align = TextAlign.Center), maxLines = 1)
                 }
-                Spacer(GlanceModifier.height(2.dp))
-                Text("5-hour", style = text(p, 10f, align = TextAlign.Center), maxLines = 1)
-                Text(resetText, style = text(p, 10f, align = TextAlign.Center), maxLines = 1)
+                Spacer(GlanceModifier.width(12.dp))
             }
-            Spacer(GlanceModifier.width(12.dp))
             // Explicit fill + center so a short list of bars sits mid-height, not at the top.
             Column(
                 modifier = GlanceModifier.defaultWeight().fillMaxHeight(),

@@ -348,7 +348,8 @@ private fun DashboardScreen(
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
                 }
-                SessionCard(data)
+                // No session limit (Ultra): no session card, the week card says it all.
+                if (!data.snapshot.weekIsPrimary) SessionCard(data)
                 if (paid.active) PaidCard(paid)
                 WeekCard(data.snapshot)
             } else {
