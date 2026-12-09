@@ -30,7 +30,7 @@ Short notes on what was decided in this fork and why. Newest last.
 
 ## 2026-12-02: Learn data fields from the real response
 
-**Decided:** parse fields as they appear in an actual usage response: per-model weekly quotas, `seven_day_breakdown`, `spend`, `utilization_precise`. Ignore unknown and codename keys. A verbatim response with no IDs or credentials is kept as a test fixture.
+**Decided:** parse fields as they appear in an actual usage response: per-model weekly quotas, `seven_day_breakdown`, `spend`, `utilization_precise`. Ignore unknown and codename keys (two known promotional-credit codenames are read since 2026-12-09, see "Covered for you" below). A verbatim response with no IDs or credentials is kept as a test fixture.
 **Why:** the endpoint is undocumented. Tests against a real sample catch shape changes, and guessing at fields would show wrong numbers.
 
 ## 2026-12-02: Roll back the 1×1 sizing after device testing
@@ -60,4 +60,26 @@ Short notes on what was decided in this fork and why. Newest last.
 Scoped rows never drive the rings or paid mode: a model limit at 100% is a red row (and an amber/red badge on the 1×1 from 90%), not a red session ring. With no session limit (Ultra), the 1×1, 2×2 and tile show the week as their ring, labelled "Week"; the 4×2 and the app drop the session ring and card. When the 4×2 is short on space it keeps All models and the most constrained scoped rows.
 **Why:** per-model weekly limits (Max's Fable limit today) now appear only in `limits`, so the `seven_day_*` auto-detection never saw them, and Ultra has no 5-hour limit to put in the ring.
 **Credit (approach only, no code copied, all MIT):** [jens-duttke/usage-monitor-for-claude](https://github.com/jens-duttke/usage-monitor-for-claude) (`_merge_scoped_limits`: scoped limits shown at 0% before first use, top-level fields not overwritten), [steipete/CodexBar](https://github.com/steipete/CodexBar) (`ClaudeScopedWeeklyLimitMapper`: "<model> only" titles, skipping an all-models scope, the most constrained scoped limit wins the small display), and [G-biggy/claude-pulse-android](https://github.com/G-biggy/claude-pulse-android) (`UsageData.parseLimits`: `limits` first with a legacy fallback, model then surface names).
-**Assumptions:** the Max and Ultra shapes come from those projects' tests and our own synthetic fixtures, not from live Max or Ultra accounts. Ultra is detected as "no session limit anywhere" (`five_hour` null and no `session` entry). A plan with a session limit that sends `five_hour: null` while idle would be shown as Ultra.
+**Assumptions:** the Max and Ultra shapes come from those projects' tests and our own synthetic fixtures, not from live Max or Ultra accounts. Ultra was detected as "no session limit anywhere" (`five_hour` null and no `session` entry), so a plan with a session limit that sent `five_hour: null` while idle would have been shown as Ultra. Narrowed on 2026-12-09, see "Ultra only when the limits list says so" below.
+
+## 2026-12-09: A radial tick marks elapsed time on every ring
+
+**Decided:** the rings (1×1, 2×2, 4×2 and the app's session ring) mark elapsed time with a radial tick that crosses the track and overshoots both edges by a fifth of the stroke, over a halo in the background colour. It replaces the dot and means the same as the tick on the weekly bars. The tick and halo fit inside the inset the dot used, so ring sizes don't change; the 2×2 draws a thinner tick because its ring is drawn larger.
+**Why:** one meaning, one mark: the bars already used a tick, so the rings now match and one caption ("Ticks = how much of the session or week has passed") covers both. The halo keeps the tick visible on the coloured arc and on the track.
+
+## 2026-12-09: Say why a refresh failed
+
+**Decided:** a refresh returns a typed failure: no connection (unknown host, refused connection, timeout, and any other I/O error), rate-limited (429), server error (any other non-2xx, with its code), security check (`SSLPeerUnverifiedException`, which is how a pin mismatch surfaces) or unexpected data (a body that doesn't parse). 401 and 403 still sign out. The app shows "Couldn't refresh at 10:27 AM · no connection" in a banner under the title and "Data from 10:21 AM" in the header until a refresh succeeds. Widgets don't show errors; they keep their "Updated …" line.
+**Why:** "Couldn't refresh" alone doesn't say whether to wait, check the network or worry. A failed pin in particular should read differently from a dropped connection.
+**Assumption:** other `SSLException`s (a handshake cut off by a flaky network or a captive portal) count as no connection, not as a security check; only the pin failure gets that label.
+
+## 2026-12-09: Ultra only when the limits list says so
+
+**Decided:** the no-session layout (week in the rings, no session card or 4×2 ring) is used only when the `limits` list is present, with at least one usable entry, and has no `kind == "session"` entry. When the list is missing (or empty) and `five_hour` is null, the layout stays normal and the session shows as unknown: "—" in the rings, "Session —" on the tile.
+**Why:** a missing `five_hour` alone doesn't prove the plan has no session limit; an idle session or an older response shape looks the same. Showing the week in the session's place then hid that a session limit exists. An empty list is treated like a missing one, as the limits-list decision above already does for parsing.
+
+## 2026-12-09: Covered for you: promotional credits, known codenames only
+
+**Decided:** the app shows promotional dollar credits in a "Covered for you" card below This week. Only two top-level codename objects are read, with hard-coded labels: `harbor_lantern` = "Projects credit", `maple_sundial` = "Claude Duet credit". Each needs numeric `limit_dollars` (above 0) and `used_dollars`. A credit with `listed_only` true and `started` false is hidden, and so is the card when nothing is left. The date line is "Expires Tue Dec 15, 8:32 AM" from `resets_at`, or "Resets Tue 11 PM · ends Jan 9" when `ends_at` is set. Widgets don't show credits.
+**Why hard-coded:** the API sends these under internal codenames with no display name, so there is nothing to show but a mapping. A label we can't be sure of would be worse than no row, so unknown codenames with dollar fields are skipped rather than shown under a guessed name. The mapping is kept by hand: when a codename changes or a new credit appears, it stays hidden until it's added here.
+**Assumption:** the dollar fields are USD.

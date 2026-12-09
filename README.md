@@ -25,13 +25,15 @@ Maintained fork of [StefanosKontopoulos/claude-widget](https://github.com/Stefan
 
 - **Certificate pins:** ISRG root certificates instead of rotating intermediates ([upstream PR #1](https://github.com/StefanosKontopoulos/claude-widget/pull/1)).
 - **1×1 ring widget.**
-- **Elapsed-time markers:** a dot on the rings and a tick on the bars show how much of the window has passed.
+- **Elapsed-time markers:** a tick on the rings and bars shows how much of the window has passed.
 - **Ring color** changes at 75% and 90%.
 - **Weekly pace:** a "run out within 24h" warning and a forecast of when you'll hit the limit.
 - **Usage by product** (Claude Code, Cowork, …).
-- **Plans:** supports Pro, Max (including per-model weekly limits such as Fable, read from the `limits` list) and Ultra (no 5-hour limit: the rings show the week). Max and Ultra are untested against live accounts.
+- **Plans:** supports Pro, Max (including per-model weekly limits such as Fable, read from the `limits` list) and Ultra (no session entry in the `limits` list: the rings show the week). Max and Ultra are untested against live accounts. A response that doesn't say shows the session as "—".
 - **Extra-usage spend.**
-- **Paid-usage mode:** when a limit is reached and usage credits are paying, the ring turns dashed and shows the spend, and the app shows when plan usage resets.
+- **Paid-usage mode:** when a limit is reached and usage credits are paying, the ring turns dashed and shows the spend, and the app shows when plan usage resets and how long that is, plus the credits left when claude.ai reports a balance.
+- **Covered for you:** promotional credits (Projects credit, Claude Duet credit) in the app, with the amount used and when they expire or reset.
+- **Refresh errors say why:** no connection, claude.ai rate-limiting or an error code, a failed certificate check, or unexpected data, with the time of the data still shown.
 - **4×2 weekly planner.**
 - **Quick Settings tile.**
 - **Tap to open and refresh.**
