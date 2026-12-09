@@ -8,10 +8,12 @@ import com.claudewidget.data.Money
 import com.claudewidget.data.PaidMode
 import com.claudewidget.data.PaidUsage
 import com.claudewidget.data.ProductUsage
+import com.claudewidget.data.PromoCredit
 import com.claudewidget.data.Quota
 import com.claudewidget.data.RefreshFailure
 import com.claudewidget.data.Spend
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.NumberFormat
 import java.time.Duration
 import java.util.Currency
@@ -181,6 +183,44 @@ fun formatMoneyShort(m: Money, locale: Locale = Locale.getDefault()): String {
     repeat(exp) { unit *= 10 }
     if (exp == 0 || m.amountMinor % unit != 0L) return formatMoney(m, locale)
     return formatMoney(Money(m.amountMinor / unit, m.currency, 0), locale)
+}
+
+/** Whole dollars without cents, others to the cent: 100.0 → "$100", 6.373537 → "$6.37". */
+fun formatDollars(amount: Double, locale: Locale = Locale.getDefault()): String {
+    val cents = BigDecimal.valueOf(amount).setScale(2, RoundingMode.HALF_UP).movePointRight(2).toLong()
+    return formatMoneyShort(Money(cents, "USD", 2), locale)
+}
+
+/** "Covered for you" row amount: "$6.37 of $100". */
+fun formatPromoAmount(p: PromoCredit, locale: Locale = Locale.getDefault()): String =
+    "${formatDollars(p.usedDollars, locale)} of ${formatDollars(p.limitDollars, locale)}"
+
+/**
+ * Line under a "Covered for you" bar. With ends_at (a credit that resets until the
+ * promotion ends): "Resets Tue 11 PM · ends Jan 9". Otherwise "Expires Tue Dec 15, 8:32 AM"
+ * from resets_at. Null with neither date.
+ */
+fun formatPromoDates(
+    p: PromoCredit,
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+    is24Hour: Boolean = false
+): String? {
+    val reset = p.resetsAt?.atZone(zone)
+    val end = p.endsAt?.atZone(zone)
+    fun fmt(t: ZonedDateTime, pattern: String) = t.format(DateTimeFormatter.ofPattern(pattern, locale))
+    if (end != null) {
+        val ends = "ends " + fmt(end, "MMM d")
+        if (reset == null) return ends.replaceFirstChar { it.titlecase(locale) }
+        val clock = when {
+            is24Hour -> "EEE HH:mm"
+            reset.minute == 0 -> "EEE h a"
+            else -> "EEE h:mm a"
+        }
+        return "Resets ${fmt(reset, clock)} · $ends"
+    }
+    if (reset == null) return null
+    return "Expires " + fmt(reset, if (is24Hour) "EEE MMM d, HH:mm" else "EEE MMM d, h:mm a")
 }
 
 /** "$1.80 of $75.00", "$1.80" without a limit; null when the spend amount is unknown. */

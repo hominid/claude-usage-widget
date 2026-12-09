@@ -96,6 +96,26 @@ data class Money(val amountMinor: Long, val currency: String, val exponent: Int)
 /** The spend object (extra usage billing). */
 data class Spend(val enabled: Boolean, val used: Money?, val limit: Money?)
 
+/**
+ * A promotional dollar credit ("Covered for you"): a top-level codename object with
+ * limit_dollars and used_dollars. Only known codenames are read; see [UsageParser.PROMO_LABELS].
+ */
+data class PromoCredit(
+    val key: String,
+    val label: String,
+    val usedDollars: Double,
+    val limitDollars: Double,
+    /** resets_at: when the credit expires, or its next reset when [endsAt] is set. */
+    val resetsAt: Instant?,
+    /** ends_at: the promotion's last day, for credits that reset on a schedule. */
+    val endsAt: Instant?
+) {
+    val fraction: Float get() = (usedDollars / limitDollars).coerceIn(0.0, 1.0).toFloat()
+
+    /** Used share for the 75/90 colours. */
+    val percent: Int get() = (usedDollars * 100.0 / limitDollars).toInt().coerceIn(0, 100)
+}
+
 enum class PaidMode {
     /** Plan usage is left, or credits are off: the normal display. */
     Off,
@@ -145,7 +165,9 @@ data class UsageSnapshot(
      * The plan has no 5-hour limit (Ultra): the `limits` list is present and has no
      * kind == "session" entry. A missing (or empty) list never means Ultra.
      */
-    val noSessionLimit: Boolean = false
+    val noSessionLimit: Boolean = false,
+    /** "Covered for you" promotional credits, known codenames only; empty hides the card. */
+    val promos: List<PromoCredit> = emptyList()
 ) {
     val week: Quota? get() = weekly.firstOrNull { it.key == "seven_day" }
 
@@ -336,7 +358,33 @@ object UsageParser {
         return UsageSnapshot(
             session = session, weekly = weekly, extra = extra,
             products = products, spend = spend,
-            noSessionLimit = noSessionLimit
+            noSessionLimit = noSessionLimit,
+            promos = promoCredits(root)
+        )
+    }
+
+    /**
+     * Known promotional-credit codenames and their labels. The API names these objects
+     * with internal codenames and sends no display name, so the labels are hard-coded;
+     * any other codename is skipped, even with limit_dollars and used_dollars.
+     */
+    internal val PROMO_LABELS: Map<String, String> = linkedMapOf(
+        "harbor_lantern" to "Projects credit",
+        "maple_sundial" to "Claude Duet credit"
+    )
+
+    /**
+     * Credits from the known codename objects that have numeric limit_dollars (> 0) and
+     * used_dollars. Hidden while only announced: listed_only true and started false.
+     */
+    private fun promoCredits(root: JsonObject): List<PromoCredit> = PROMO_LABELS.mapNotNull { (key, label) ->
+        val o = root[key] as? JsonObject ?: return@mapNotNull null
+        val limit = number(o["limit_dollars"])?.takeIf { it > 0.0 } ?: return@mapNotNull null
+        val used = number(o["used_dollars"])?.coerceAtLeast(0.0) ?: return@mapNotNull null
+        if (boolean(o["listed_only"]) == true && boolean(o["started"]) == false) return@mapNotNull null
+        PromoCredit(
+            key = key, label = label, usedDollars = used, limitDollars = limit,
+            resetsAt = instant(o["resets_at"]), endsAt = instant(o["ends_at"])
         )
     }
 
@@ -431,6 +479,9 @@ object UsageParser {
         if (p is JsonNull || !p.isString) return null
         return p.content.trim().ifEmpty { null }
     }
+
+    /** true / false; null for anything else. */
+    private fun boolean(el: JsonElement?): Boolean? = (el as? JsonPrimitive)?.takeIf { it !is JsonNull }?.booleanOrNull
 
     /** A finite number, sent either as a JSON number or a numeric string ("11"). */
     private fun number(el: JsonElement?): Double? {

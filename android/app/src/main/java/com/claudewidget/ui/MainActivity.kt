@@ -78,6 +78,7 @@ import com.claudewidget.auth.LoginActivity
 import com.claudewidget.data.PaidMode
 import com.claudewidget.data.PaidUsage
 import com.claudewidget.data.ProductUsage
+import com.claudewidget.data.PromoCredit
 import com.claudewidget.data.Quota
 import com.claudewidget.data.RefreshFailure
 import com.claudewidget.data.RefreshResult
@@ -363,6 +364,8 @@ private fun DashboardScreen(
                 if (!data.snapshot.weekIsPrimary) SessionCard(data)
                 if (paid.active) PaidCard(paid)
                 WeekCard(data.snapshot)
+                // Promotional credits; hidden when none survive (unknown codenames, only announced).
+                if (data.snapshot.promos.isNotEmpty()) PromoCard(data.snapshot.promos)
             } else {
                 AppCard {
                     Text(if (ui.refreshing) "Loading…" else "No data yet", style = MaterialTheme.typography.bodyMedium)
@@ -540,6 +543,37 @@ private fun PaidCard(paid: PaidUsage) {
                 "Plan resets " + formatResetClock(it, is24Hour = android.text.format.DateFormat.is24HourFormat(context)),
                 style = MaterialTheme.typography.bodySmall
             )
+        }
+    }
+}
+
+/** "Covered for you": promotional dollar credits, each with a thin bar and its expiry. */
+@Composable
+private fun PromoCard(promos: List<PromoCredit>) {
+    val context = LocalContext.current
+    val is24 = android.text.format.DateFormat.is24HourFormat(context)
+    AppCard {
+        Text("Covered for you", style = MaterialTheme.typography.titleSmall)
+        promos.forEach { promo ->
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Text(promo.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(formatPromoAmount(promo), style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.height(4.dp))
+            val fill = levelColor(promo.percent)
+            val track = MaterialTheme.colorScheme.secondaryContainer
+            Canvas(modifier = Modifier.fillMaxWidth().height(4.dp)) {
+                val r = CornerRadius(size.height / 2f, size.height / 2f)
+                drawRoundRect(track, Offset.Zero, size, r)
+                if (promo.fraction > 0f) {
+                    drawRoundRect(fill, Offset.Zero, Size(maxOf(size.width * promo.fraction, size.height), size.height), r)
+                }
+            }
+            formatPromoDates(promo, is24Hour = is24)?.let {
+                Spacer(Modifier.height(2.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
