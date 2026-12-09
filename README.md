@@ -29,7 +29,7 @@ Maintained fork of [StefanosKontopoulos/claude-widget](https://github.com/Stefan
 - **Ring color** changes at 75% and 90%.
 - **Weekly pace:** a "run out within 24h" warning and a forecast of when you'll hit the limit.
 - **Usage by product** (Claude Code, Cowork, …).
-- **Per-model weekly quotas** are detected automatically.
+- **Plans:** supports Pro, Max (including per-model weekly limits such as Fable, read from the `limits` list) and Ultra (no 5-hour limit: the rings show the week). Max and Ultra are untested against live accounts.
 - **Extra-usage spend.**
 - **Paid-usage mode:** when a limit is reached and usage credits are paying, the ring turns dashed and shows the spend, and the app shows when plan usage resets.
 - **4×2 weekly planner.**
