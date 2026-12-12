@@ -74,6 +74,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.claudewidget.auth.CredentialStore
+import com.claudewidget.auth.WebViewData
 import com.claudewidget.auth.LoginActivity
 import com.claudewidget.data.PaidMode
 import com.claudewidget.data.PaidUsage
@@ -158,6 +159,7 @@ class MainActivity : ComponentActivity() {
                     onLogout = {
                         scope.launch {
                             CredentialStore.clear(context)
+                            WebViewData.clear()
                             UsageRepository.clearCache(context)
                             forceWidgetUpdate(context)
                             ui.isLoggedIn = false
