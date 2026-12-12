@@ -79,8 +79,6 @@ gradlew assembleDebug          # Windows
 
 Install the APK from `app/build/outputs/apk/debug/app-debug.apk`
 
-> The build reads signing settings from `android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) and fails without it, even for debug builds. Create one pointing at your own keystore.
-
 ---
 
 ## Setup

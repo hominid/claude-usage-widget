@@ -6,9 +6,11 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Release signing settings. CI writes keystore.properties from repository secrets; without
+// it (a fresh clone), debug builds and tests still work and release builds are unsigned.
+val keystoreFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().also { props ->
-    val f = rootProject.file("keystore.properties")
-    if (f.exists()) props.load(f.inputStream())
+    if (keystoreFile.exists()) keystoreFile.inputStream().use { props.load(it) }
 }
 
 android {
@@ -28,18 +30,20 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            storeFile = file(keystoreProps["storeFile"] as String)
-            storePassword = keystoreProps["storePassword"] as String
-            keyAlias = keystoreProps["keyAlias"] as String
-            keyPassword = keystoreProps["keyPassword"] as String
+        if (keystoreFile.exists()) {
+            create("release") {
+                storeFile = file(keystoreProps["storeFile"] as String)
+                storePassword = keystoreProps["storePassword"] as String
+                keyAlias = keystoreProps["keyAlias"] as String
+                keyPassword = keystoreProps["keyPassword"] as String
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
