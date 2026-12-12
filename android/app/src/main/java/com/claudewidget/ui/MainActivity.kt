@@ -248,7 +248,7 @@ class MainActivity : ComponentActivity() {
 // ─── Theme ──────────────────────────────────────────────────────────
 
 @Composable
-private fun AppTheme(dynamic: Boolean, content: @Composable () -> Unit) {
+internal fun AppTheme(dynamic: Boolean, content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
     val scheme = when {
