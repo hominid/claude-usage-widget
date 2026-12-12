@@ -7,8 +7,28 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.claudewidget.settings.SettingsStore
+import com.claudewidget.ui.AppTheme
 import androidx.lifecycle.lifecycleScope
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -20,34 +40,50 @@ class LoginActivity : AppCompatActivity() {
         private const val LOGIN_URL = "https://claude.ai/login"
         val ORG_ID_REGEX = OrgIdPattern.REGEX
 
-        // JS injected after page load to hide the Google sign-in button on the
-        // claude.ai login page. Google OAuth does not work inside an embedded
-        // WebView, so surfacing the button only confuses users. The script is
-        // re-run on a short schedule to catch React re-renders / hydration.
-        private const val HIDE_GOOGLE_JS = """
+        // Hides the Google sign-in button (and the "or" divider) on the claude.ai login page.
+        // Google OAuth doesn't work inside an embedded WebView, so the button only confuses.
+        // Injected at document start where supported, so it runs before first paint: a CSS rule
+        // hides anything carrying the marker class, and a MutationObserver marks matching
+        // elements as React renders them. Observer callbacks run as microtasks, before the next
+        // frame, so the button is never drawn. Guarded so the onPageFinished fallback is a no-op
+        // when the document-start copy already ran.
+        internal const val HIDE_GOOGLE_JS = """
             (function() {
+              if (window.__cuwHideGoogle) return;
+              window.__cuwHideGoogle = true;
               try {
-                function hideGoogle() {
+                var CLS = 'cuw-hide-google';
+                var STYLE_ID = 'cuw-hide-google-style';
+                function ensureStyle() {
+                  var root = document.head || document.documentElement;
+                  if (!root || document.getElementById(STYLE_ID)) return;
+                  var style = document.createElement('style');
+                  style.id = STYLE_ID;
+                  style.textContent = '.' + CLS + '{display:none !important;}';
+                  root.appendChild(style);
+                }
+                function mark(el) {
+                  if (!el.classList.contains(CLS)) el.classList.add(CLS);
+                }
+                function scan() {
+                  ensureStyle();
                   var els = document.querySelectorAll('button, a, [role="button"]');
                   for (var i = 0; i < els.length; i++) {
-                    var el = els[i];
-                    var text = (el.innerText || el.textContent || '').trim().toLowerCase();
-                    if (text.indexOf('google') !== -1) {
-                      el.style.setProperty('display', 'none', 'important');
-                    }
+                    if ((els[i].textContent || '').toLowerCase().indexOf('google') !== -1) mark(els[i]);
                   }
                   var dividers = document.querySelectorAll('p, span, div');
                   for (var j = 0; j < dividers.length; j++) {
-                    var txt = (dividers[j].innerText || dividers[j].textContent || '').trim();
-                    if (txt === 'OR' || txt === 'or' || txt === 'Or') {
-                      dividers[j].style.setProperty('display', 'none', 'important');
-                    }
+                    if ((dividers[j].textContent || '').trim().toLowerCase() === 'or') mark(dividers[j]);
                   }
                 }
-                hideGoogle();
-                setTimeout(hideGoogle, 500);
-                setTimeout(hideGoogle, 1500);
-              } catch(e) {}
+                // Watches the document node itself, so it works before <html> exists. Marking
+                // only unmarked elements means our own class changes settle after one pass.
+                new MutationObserver(scan).observe(document, {
+                  childList: true, subtree: true, characterData: true,
+                  attributes: true, attributeFilter: ['class']
+                });
+                scan();
+              } catch (e) {}
             })();
         """
     }
@@ -59,8 +95,14 @@ class LoginActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        enableEdgeToEdge()
         webView = WebView(this)
-        setContentView(webView)
+        setContent {
+            val wallpaper by SettingsStore.wallpaperColorsFlow(applicationContext).collectAsState(initial = true)
+            AppTheme(dynamic = wallpaper && SettingsStore.dynamicColorSupported) {
+                LoginScreen(webView)
+            }
+        }
 
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
@@ -90,11 +132,16 @@ class LoginActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                // Fallback for WebViews without document-start scripts (the button can flash
+                // there). Where the document-start copy ran, the script's guard makes this a no-op.
                 if (url != null && url.contains("claude.ai")) {
                     view?.evaluateJavascript(HIDE_GOOGLE_JS, null)
-                    Log.d(TAG, "Injected Google-hide JS on $url")
                 }
             }
+        }
+
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(webView, HIDE_GOOGLE_JS, setOf("https://claude.ai"))
         }
 
         // Clear cache + history synchronously before we kick off cookie clearing
@@ -128,6 +175,22 @@ class LoginActivity : AppCompatActivity() {
                 setResult(RESULT_OK)
                 finish()
             }
+        }
+    }
+}
+
+/** The note sits above the page; the WebView takes the rest, clear of the system bars and keyboard. */
+@Composable
+private fun LoginScreen(webView: WebView) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+            Text(
+                "Sign in with email or Apple. Google sign-in doesn't work inside apps.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+            )
+            AndroidView(factory = { webView }, modifier = Modifier.fillMaxWidth().weight(1f))
         }
     }
 }
