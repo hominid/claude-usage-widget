@@ -50,7 +50,7 @@ Version 2.12 changed the app ID: uninstall the old app first and sign in again.
 
 1. Uninstall any upstream build first. It's signed with a different key, so this one can't install over it.
 2. Download the latest `app-release.apk` from [Releases](https://github.com/hominid/claude-usage-widget/releases) and install it (allow your browser or file manager to install unknown apps when Android asks).
-3. Open the app and sign in.
+3. Open the app and sign in with email or Apple. Google sign-in isn't available in the app (Google blocks sign-in from embedded browsers). With email, claude.ai sends you a link; it opens a code in your browser. Copy that code back into the app.
    > **Important:** When the cookie consent prompt appears, tap **Allow** (or **Accept**). The app uses your browser session cookie to read your usage data — this prompt is part of how that works. If you dismiss it, **! the login will not complete !**
 4. Add widgets from your home screen's widget picker ("Claude usage ring", "Claude usage", "Claude weekly planner"), and the tile from Quick Settings edit mode ("Claude usage").
 
