@@ -46,6 +46,8 @@ Not made by or affiliated with Anthropic. The app signs in with your own claude.
 
 ## Install
 
+Version 2.12 changed the app ID: uninstall the old app first and sign in again.
+
 1. Uninstall any upstream build first. It's signed with a different key, so this one can't install over it.
 2. Download the latest `app-release.apk` from [Releases](https://github.com/hominid/claude-usage-widget/releases) and install it (allow your browser or file manager to install unknown apps when Android asks).
 3. Open the app and sign in.
@@ -54,7 +56,7 @@ Not made by or affiliated with Anthropic. The app signs in with your own claude.
 
 Later releases install over the previous one in place; you stay signed in.
 
-Or install with [Obtainium](https://github.com/ImranR98/Obtainium) for automatic updates: **[Add to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.claudewidget%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fhominid%2Fclaude-usage-widget%22%2C%22author%22%3A%22hominid%22%2C%22name%22%3A%22Claude%20Usage%20Widget%22%7D)**, or in Obtainium tap **Add App** and paste `https://github.com/hominid/claude-usage-widget`.
+Or install with [Obtainium](https://github.com/ImranR98/Obtainium) for automatic updates: **[Add to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.hominid.claudeusagewidget%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fhominid%2Fclaude-usage-widget%22%2C%22author%22%3A%22hominid%22%2C%22name%22%3A%22Claude%20Usage%20Widget%22%7D)**, or in Obtainium tap **Add App** and paste `https://github.com/hominid/claude-usage-widget`.
 
 ### Verify the download
 

@@ -22,7 +22,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.claudewidget"
+        applicationId = "io.github.hominid.claudeusagewidget"
         minSdk = 26
         targetSdk = 35
         versionCode = 13
