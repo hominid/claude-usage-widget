@@ -50,11 +50,12 @@ class LoginActivity : AppCompatActivity() {
 
     private var capturedOrgId: String? = null
     private var loginHandled = false
+    private lateinit var webView: WebView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val webView = WebView(this)
+        webView = WebView(this)
         setContentView(webView)
 
         webView.settings.javaScriptEnabled = true
@@ -112,8 +113,15 @@ class LoginActivity : AppCompatActivity() {
         val orgId = capturedOrgId ?: return
         Log.i(TAG, "Saving credentials (org: ${orgId.take(8)}..., cookie length: ${cookie.length})")
         CredentialStore.save(this, cookie, orgId)
-        CookieManager.getInstance().flush()
-        setResult(RESULT_OK)
-        finish()
+
+        // The stored copy is the only one refreshes use, so drop the WebView's plaintext copy.
+        // Stop the page first so a late response can't set the cookie again.
+        webView.stopLoading()
+        webView.loadUrl("about:blank")
+        webView.clearCache(true)
+        WebViewData.clear {
+            setResult(RESULT_OK)
+            finish()
+        }
     }
 }
