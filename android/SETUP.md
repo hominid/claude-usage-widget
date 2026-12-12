@@ -68,7 +68,7 @@ To re-login: tap the widget or the notification to open the app. The login WebVi
 
 ## Architecture Notes
 
-- **Credentials**: EncryptedSharedPreferences with AES256_GCM encryption
+- **Credentials**: DataStore encrypted with Tink (datastore-tink, AES-256-GCM); the Tink keyset is protected by an Android Keystore key. The WebView's cookies and storage are cleared after sign-in and on sign out. Backups and phone transfers are off.
 - **Cached data**: DataStore Preferences (shared between app and widget via same process)
 - **Background**: WorkManager PeriodicWorkRequest every 15 minutes with exponential backoff retry on failure
 - **Widget**: Glance AppWidget with SizeMode.Responsive (small + medium sizes)

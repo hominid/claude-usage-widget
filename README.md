@@ -4,6 +4,10 @@ Android home-screen widgets and a Quick Settings tile that show your Claude plan
 
 Maintained fork of [StefanosKontopoulos/claude-widget](https://github.com/StefanosKontopoulos/claude-widget). Thanks to Stefanos for the original app.
 
+## Unofficial
+
+Not made by or affiliated with Anthropic. The app signs in with your own claude.ai session and reads one undocumented endpoint (your usage). Anthropic can change or block that endpoint at any time, and the app would stop working until it's updated.
+
 <table align="center" border="0" cellspacing="0" cellpadding="12">
   <tr>
     <td align="center" valign="top">
@@ -42,29 +46,45 @@ Maintained fork of [StefanosKontopoulos/claude-widget](https://github.com/Stefan
 
 ## Install
 
+Version 2.12 changed the app ID: uninstall the old app first and sign in again.
+
 1. Uninstall any upstream build first. It's signed with a different key, so this one can't install over it.
 2. Download the latest `app-release.apk` from [Releases](https://github.com/hominid/claude-usage-widget/releases) and install it (allow your browser or file manager to install unknown apps when Android asks).
 3. Open the app and sign in.
+   > **Important:** When the cookie consent prompt appears, tap **Allow** (or **Accept**). The app uses your browser session cookie to read your usage data — this prompt is part of how that works. If you dismiss it, **! the login will not complete !**
 4. Add widgets from your home screen's widget picker ("Claude usage ring", "Claude usage", "Claude weekly planner"), and the tile from Quick Settings edit mode ("Claude usage").
 
 Later releases install over the previous one in place; you stay signed in.
 
-Or install with [Obtainium](https://github.com/ImranR98/Obtainium) for automatic updates: **[Add to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.claudewidget%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fhominid%2Fclaude-usage-widget%22%2C%22author%22%3A%22hominid%22%2C%22name%22%3A%22Claude%20Usage%20Widget%22%7D)**, or in Obtainium tap **Add App** and paste `https://github.com/hominid/claude-usage-widget`.
+Or install with [Obtainium](https://github.com/ImranR98/Obtainium) for automatic updates: **[Add to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.hominid.claudeusagewidget%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fhominid%2Fclaude-usage-widget%22%2C%22author%22%3A%22hominid%22%2C%22name%22%3A%22Claude%20Usage%20Widget%22%7D)**, or in Obtainium tap **Add App** and paste `https://github.com/hominid/claude-usage-widget`.
+
+### Verify the download
+
+Every release is signed with the same key. To check an APK before installing it, run `apksigner` (in the Android SDK build-tools) on it:
+
+```bash
+apksigner verify --print-certs app-release.apk
+```
+
+The line `Signer #1 certificate SHA-256 digest` must read:
+
+```
+d3bb64f7b57352e26d13c2495751b6637d0d808c7222594ff23690d960c2e0b7
+```
 
 ## Security notes
 
 - You sign in on the claude.ai website inside the app.
-- The session cookie is stored encrypted on the device.
+- The session cookie is kept only in the app's encrypted store. The sign-in page's own copy is cleared as soon as you're signed in.
 - The app talks only to claude.ai.
 - Connections are pinned to the ISRG root certificates.
-- Sign out wipes all stored credentials immediately.
+- Sign out removes the cookie from your phone. It doesn't end the session on claude.ai's side.
+- The app is excluded from Android backups and phone transfers, so nothing it stores leaves your phone that way. After moving to a new phone, sign in again.
 - No analytics, no tracking, no third-party servers.
-
-Unofficial; not affiliated with Anthropic; uses an undocumented endpoint that may change.
 
 Maintained while I use it; issues welcome.
 
-Built with help from Claude Code; design decisions in [docs/DECISIONS.md](docs/DECISIONS.md).
+Code written by Claude (Claude Code); I direct, test on my own phone, and review. Design decisions in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ---
 
@@ -78,25 +98,6 @@ gradlew assembleDebug          # Windows
 ```
 
 Install the APK from `app/build/outputs/apk/debug/app-debug.apk`
-
-> The build reads signing settings from `android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) and fails without it, even for debug builds. Create one pointing at your own keystore.
-
----
-
-## Setup
-
-### 1. Sign in
-
-Open the app and tap **Sign in**. A login page will appear.
-
-> **Important:** When the cookie consent prompt appears, tap **Allow** (or **Accept**). The app uses your browser session cookie to read your usage data — this prompt is part of how that works. If you dismiss it, **! the login will not complete !**
-
-### 2. Add the widget
-
-1. Long-press on your home screen
-2. Tap **Widgets**
-3. Search for **Claude Widget**
-4. Long-press and drag it to your home screen
 
 ---
 
@@ -114,6 +115,8 @@ Please [open an issue on GitHub](../../issues) with a description of what happen
 
 - Android 8.0 (API 26) or higher
 - A Claude.ai account
+
+Android only. The ios/ folder is inherited from upstream and isn't built or maintained here.
 
 ---
 

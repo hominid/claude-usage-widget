@@ -8,6 +8,10 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class LoginActivity : AppCompatActivity() {
 
@@ -50,11 +54,12 @@ class LoginActivity : AppCompatActivity() {
 
     private var capturedOrgId: String? = null
     private var loginHandled = false
+    private lateinit var webView: WebView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val webView = WebView(this)
+        webView = WebView(this)
         setContentView(webView)
 
         webView.settings.javaScriptEnabled = true
@@ -73,7 +78,7 @@ class LoginActivity : AppCompatActivity() {
                 val match = ORG_ID_REGEX.find(url)
                 if (match != null && capturedOrgId == null) {
                     capturedOrgId = match.groupValues[1]
-                    Log.i(TAG, "Captured org ID: $capturedOrgId")
+                    Log.i(TAG, "Captured org ID: ${capturedOrgId?.take(8)}...")
                     // Org API calls prove the user is authenticated — save credentials
                     val cookie = CookieManager.getInstance().getCookie("https://claude.ai")
                     if (!cookie.isNullOrEmpty()) {
@@ -111,9 +116,18 @@ class LoginActivity : AppCompatActivity() {
 
         val orgId = capturedOrgId ?: return
         Log.i(TAG, "Saving credentials (org: ${orgId.take(8)}..., cookie length: ${cookie.length})")
-        CredentialStore.save(this, cookie, orgId)
-        CookieManager.getInstance().flush()
-        setResult(RESULT_OK)
-        finish()
+        // Stop the page first so a late response can't set the cookie again.
+        webView.stopLoading()
+        webView.loadUrl("about:blank")
+        lifecycleScope.launch {
+            // Finish the write even if the activity is closed meanwhile.
+            withContext(NonCancellable) { CredentialStore.save(applicationContext, cookie, orgId) }
+            // The stored copy is the only one refreshes use, so drop the WebView's plaintext copy.
+            webView.clearCache(true)
+            WebViewData.clear {
+                setResult(RESULT_OK)
+                finish()
+            }
+        }
     }
 }

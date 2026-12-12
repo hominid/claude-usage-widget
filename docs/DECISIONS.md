@@ -83,3 +83,26 @@ Scoped rows never drive the rings or paid mode: a model limit at 100% is a red r
 **Decided:** the app shows promotional dollar credits in a "Covered for you" card below This week. Only two top-level codename objects are read, with hard-coded labels: `harbor_lantern` = "Projects credit", `maple_sundial` = "Claude Duet credit". Each needs numeric `limit_dollars` (above 0) and `used_dollars`. A credit with `listed_only` true and `started` false is hidden, and so is the card when nothing is left. The date line is "Expires Tue Dec 15, 8:32 AM" from `resets_at`, or "Resets Tue 11 PM · ends Jan 9" when `ends_at` is set. Widgets don't show credits.
 **Why hard-coded:** the API sends these under internal codenames with no display name, so there is nothing to show but a mapping. A label we can't be sure of would be worse than no row, so unknown codenames with dollar fields are skipped rather than shown under a guessed name. The mapping is kept by hand: when a codename changes or a new credit appears, it stays hidden until it's added here.
 **Assumption:** the dollar fields are USD.
+
+## 2026-12-12: Clear the WebView's copy of the cookie after sign-in
+
+**Decided:** once the session cookie is saved to the app's encrypted store, the sign-in screen stops the page and clears the WebView's cache, cookies and web storage, and closes only after the cookies are removed.
+**Why:** a review found that sign-in flushed the cookie to the WebView's cookie database, a plaintext copy outside the encrypted store. Refreshes only use the stored copy, so the WebView's copy had no use.
+
+## 2026-12-12: Sign out clears WebView data too
+
+**Decided:** sign out clears the WebView's cookies and web storage as well as the stored credentials and the usage cache.
+**Why:** the WebView is the other place claude.ai data lands on the phone. Sign out should leave nothing of the session behind.
+**Limit:** this removes the cookie from the phone; it doesn't end the session on claude.ai's side.
+
+## 2026-12-12: No backups, no phone transfers
+
+**Decided:** `allowBackup="false"` and `fullBackupContent="false"`, plus `dataExtractionRules` that exclude every domain under both `<cloud-backup>` and `<device-transfer>`.
+**Why:** with no backup attributes, Auto Backup and device-to-device transfer were on, so app data could leave the phone. On Android 12 and later `allowBackup="false"` alone doesn't stop transfers, hence the rules file.
+**Tradeoff:** after moving to a new phone you sign in again. Settings (wallpaper colours) don't carry over either.
+
+## 2026-12-12: Encrypted DataStore with Tink instead of EncryptedSharedPreferences
+
+**Decided:** credentials (session cookie, org ID) are one `@Serializable` object in a DataStore wrapped in datastore-tink's `AeadSerializer` (AES-256-GCM, file name as associated data), as set up in the DataStore 1.3.0 release notes. The Tink keyset is protected by an Android Keystore master key. No hand-written crypto. Anything that can't be read or decrypted counts as signed out: the file is reset, or the keyset and file are reset if the key is unusable. No migration from the old store.
+**Why:** `EncryptedSharedPreferences` and `MasterKey` (security-crypto) are deprecated; datastore-tink is the official replacement. No migration because 2.12's new app ID means everyone signs in fresh anyway.
+**Tradeoff:** the store's functions are now suspend. The app screen reads once with `runBlocking` before its first frame, so a signed-in user doesn't see the sign-in screen flash; the old store also read synchronously there.

@@ -1,0 +1,63 @@
+name: Bug report
+description: Something in the app, a widget or the tile doesn't work as expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problems: please don't file them here. See [SECURITY.md](https://github.com/hominid/claude-usage-widget/blob/main/SECURITY.md).
+        Never paste your session cookie, organization ID or raw usage data that contains them.
+  - type: input
+    id: app_version
+    attributes:
+      label: App version
+      description: From the release you installed, or Settings > Apps > Claude Usage Widget.
+      placeholder: "2.12"
+    validations:
+      required: true
+  - type: input
+    id: android_version
+    attributes:
+      label: Android version
+      placeholder: "Android 15"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone and launcher
+      placeholder: "Pixel 9 Pro, Pixel Launcher"
+    validations:
+      required: true
+  - type: dropdown
+    id: plan
+    attributes:
+      label: Plan
+      options:
+        - Pro
+        - Max
+        - Ultra
+        - Team
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where it happened
+      multiple: true
+      options:
+        - 1x1 widget
+        - 2x2 widget
+        - 4x2 widget
+        - Quick Settings tile
+        - App
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+      description: What you saw, what you expected, and steps to reproduce if you know them. Screenshots help.
+    validations:
+      required: true

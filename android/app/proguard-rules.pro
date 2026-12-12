@@ -17,11 +17,5 @@
 # WorkManager
 -keep class com.claudewidget.worker.** { *; }
 
-# EncryptedSharedPreferences / security-crypto
--keep class androidx.security.crypto.** { *; }
-
-# Tink (used internally by security-crypto)
--dontwarn com.google.errorprone.annotations.**
--dontwarn com.google.api.client.**
--dontwarn com.google.crypto.tink.util.KeysDownloader
--keep class com.google.crypto.tink.** { *; }
+# Release builds: strip verbose, debug and info logging (warnings and errors stay)
+-assumenosideeffects class android.util.Log { public static int v(...); public static int d(...); public static int i(...); }
