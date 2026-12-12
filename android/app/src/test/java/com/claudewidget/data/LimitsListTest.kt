@@ -204,7 +204,8 @@ class LimitsListTest {
         val q = dec2.session!!
         val at = Instant.parse("2026-12-02T20:00:00Z")
         assertEquals("2h 30m", formatRingTimeLine(q, at, week = false))
-        assertEquals("90% · 2h 30m", formatTileSubtitle(true, q, at))
+        // The session has utilization_precise, so the tile shows one decimal.
+        assertEquals("90.0% · 2h 30m", formatTileSubtitle(true, q, at, locale = java.util.Locale.US))
     }
 
     // ─── (d) Odd shapes ─────────────────────────────────────────────

@@ -469,7 +469,7 @@ private fun SessionCard(data: UsageData) {
         } else Row(verticalAlignment = Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.Center) {
                 Ring(session, now, Modifier.size(96.dp), ringPaid)
-                Text("${session.percent}%", style = MaterialTheme.typography.titleLarge)
+                Text(formatSessionPercent(session), style = MaterialTheme.typography.titleLarge)
             }
             Spacer(Modifier.width(20.dp))
             Column {

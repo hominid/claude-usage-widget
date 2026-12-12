@@ -338,8 +338,17 @@ fun formatRingTimeLine(q: Quota?, now: Instant = Instant.now(), week: Boolean = 
 }
 
 /**
- * Quick Settings tile subtitle: "15% · 4h 2m", the same % and [formatDuration]
- * the widgets show. "Tap to sign in" when signed out or there's no cached data.
+ * Session % with one decimal ("23.6%") from [Quota.exact], clamped to 0..100. Without
+ * utilization_precise it stays a whole number ("24%"), so a missing decimal means the API
+ * didn't send one. For the tile and the app's session row; rings and weekly limits stay whole.
+ */
+fun formatSessionPercent(q: Quota, locale: Locale = Locale.getDefault()): String =
+    if (q.utilizationPrecise == null) "${q.percent}%"
+    else String.format(locale, "%.1f%%", q.exact.coerceIn(0.0, 100.0))
+
+/**
+ * Quick Settings tile subtitle: "15.4% · 4h 2m" ([formatSessionPercent]) and the same
+ * [formatDuration] the widgets show. "Tap to sign in" when signed out or there's no cached data.
  * Paid mode: "100% · $1.80 paid" (a window is at 100% by definition); capped: "Cap hit".
  * [weekly]: the ring shows the week (no session limit), so "Week 24% · 6d 8h".
  * [hasData] with a null [session]: the session is unknown, "Session —".
@@ -358,6 +367,7 @@ fun formatTileSubtitle(
         PaidMode.Capped -> "Cap hit"
         PaidMode.Paid -> paid.used?.let { "100% · ${formatMoney(it, locale)} paid" } ?: "100% · paid"
         PaidMode.Off -> if (session == null) "Session —"
-            else (if (weekly) "Week " else "") + "${session.percent}% · ${formatDuration(session.timeLeft(now))}"
+            else (if (weekly) "Week ${session.percent}%" else formatSessionPercent(session, locale)) +
+                " · ${formatDuration(session.timeLeft(now))}"
     }
 }
