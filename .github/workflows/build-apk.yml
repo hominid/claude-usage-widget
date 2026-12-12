@@ -2,6 +2,11 @@ name: Build APK
 
 on:
   workflow_dispatch:
+    inputs:
+      prerelease:
+        description: "Pre-release (for testing; Obtainium skips it unless the app's include-prereleases option is on)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -77,7 +82,9 @@ jobs:
           { git log --no-merges --pretty='- %s' "$range" | grep -viE '^- bump (to )?version' || true
             printf '\nBuilt from %s\n' "$GITHUB_SHA"
           } > release-notes.md
-          gh release create "$RELEASE_TAG" android/app/build/outputs/apk/release/*.apk \
+          pre=""
+          if [ "${{ inputs.prerelease }}" = "true" ]; then pre="--prerelease"; fi
+          gh release create "$RELEASE_TAG" android/app/build/outputs/apk/release/*.apk $pre \
             --target "$GITHUB_SHA" \
             --title "$RELEASE_TAG (build ${{ github.run_number }})" \
             --notes-file release-notes.md
