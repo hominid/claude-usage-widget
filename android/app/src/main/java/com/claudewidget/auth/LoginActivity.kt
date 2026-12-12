@@ -8,6 +8,10 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class LoginActivity : AppCompatActivity() {
 
@@ -112,16 +116,18 @@ class LoginActivity : AppCompatActivity() {
 
         val orgId = capturedOrgId ?: return
         Log.i(TAG, "Saving credentials (org: ${orgId.take(8)}..., cookie length: ${cookie.length})")
-        CredentialStore.save(this, cookie, orgId)
-
-        // The stored copy is the only one refreshes use, so drop the WebView's plaintext copy.
         // Stop the page first so a late response can't set the cookie again.
         webView.stopLoading()
         webView.loadUrl("about:blank")
-        webView.clearCache(true)
-        WebViewData.clear {
-            setResult(RESULT_OK)
-            finish()
+        lifecycleScope.launch {
+            // Finish the write even if the activity is closed meanwhile.
+            withContext(NonCancellable) { CredentialStore.save(applicationContext, cookie, orgId) }
+            // The stored copy is the only one refreshes use, so drop the WebView's plaintext copy.
+            webView.clearCache(true)
+            WebViewData.clear {
+                setResult(RESULT_OK)
+                finish()
+            }
         }
     }
 }

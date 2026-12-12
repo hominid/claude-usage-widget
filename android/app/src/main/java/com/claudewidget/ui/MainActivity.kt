@@ -92,6 +92,7 @@ import com.claudewidget.widget.forceWidgetUpdate
 import com.claudewidget.worker.StaleCheckWorker
 import com.claudewidget.worker.UsageFetchWorker
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import java.time.Instant
 import java.util.Date
 import java.util.concurrent.TimeUnit
@@ -132,7 +133,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        ui.isLoggedIn = CredentialStore.loadSessionCookie(this) != null
+        // Read before the first frame so a signed-in user doesn't see the sign-in screen flash.
+        ui.isLoggedIn = runBlocking { CredentialStore.loadSessionCookie(this@MainActivity) } != null
 
         setContent {
             val context = LocalContext.current
