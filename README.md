@@ -75,10 +75,11 @@ d3bb64f7b57352e26d13c2495751b6637d0d808c7222594ff23690d960c2e0b7
 ## Security notes
 
 - You sign in on the claude.ai website inside the app.
-- The session cookie is stored encrypted on the device.
+- The session cookie is kept only in the app's encrypted store. The sign-in page's own copy is cleared as soon as you're signed in.
 - The app talks only to claude.ai.
 - Connections are pinned to the ISRG root certificates.
-- Sign out wipes all stored credentials immediately.
+- Sign out removes the cookie from your phone. It doesn't end the session on claude.ai's side.
+- The app is excluded from Android backups and phone transfers, so nothing it stores leaves your phone that way. After moving to a new phone, sign in again.
 - No analytics, no tracking, no third-party servers.
 
 Maintained while I use it; issues welcome.
