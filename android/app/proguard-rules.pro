@@ -25,3 +25,6 @@
 -dontwarn com.google.api.client.**
 -dontwarn com.google.crypto.tink.util.KeysDownloader
 -keep class com.google.crypto.tink.** { *; }
+
+# Release builds: strip verbose, debug and info logging (warnings and errors stay)
+-assumenosideeffects class android.util.Log { public static int v(...); public static int d(...); public static int i(...); }

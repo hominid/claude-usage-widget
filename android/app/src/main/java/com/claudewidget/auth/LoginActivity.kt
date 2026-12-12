@@ -73,7 +73,7 @@ class LoginActivity : AppCompatActivity() {
                 val match = ORG_ID_REGEX.find(url)
                 if (match != null && capturedOrgId == null) {
                     capturedOrgId = match.groupValues[1]
-                    Log.i(TAG, "Captured org ID: $capturedOrgId")
+                    Log.i(TAG, "Captured org ID: ${capturedOrgId?.take(8)}...")
                     // Org API calls prove the user is authenticated — save credentials
                     val cookie = CookieManager.getInstance().getCookie("https://claude.ai")
                     if (!cookie.isNullOrEmpty()) {
